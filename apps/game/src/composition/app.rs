@@ -1,5 +1,6 @@
 use bevy::prelude::*;
 
+use crate::features::inventory::InventoryPlugin;
 use crate::features::player::PlayerPlugin;
 use crate::features::world::WorldPlugin;
 
@@ -12,6 +13,6 @@ pub fn run() {
             }),
             ..default()
         }))
-        .add_plugins((WorldPlugin, PlayerPlugin))
+        .add_plugins((WorldPlugin, PlayerPlugin, InventoryPlugin))
         .run();
 }

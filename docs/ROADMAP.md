@@ -215,7 +215,7 @@ Satu task ID per coding-agent run. Semua task di bawah menggunakan dependency an
 - Acceptance: move/jump playable native/browser, stable schedule order, clean world transition, no world→player private import.
 
 ### P2-07 — Inventory and hotbar
-- [ ] **Status:** TODO. **Depends:** P2-01, P2-06.
+- [x] **Status:** DONE. **Depends:** P2-01, P2-06.
 - Scope: stack rules/capacity, selected slot, inventory UI, pending/settled presentation placeholders. Local fixture items explicitly non-economic.
 - Acceptance: quantity bounds, full inventory, invalid slot and overflow tested; UI observes state and emits intent; selection and projection writers explicit.
 

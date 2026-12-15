@@ -3,11 +3,13 @@
 extern crate alloc;
 
 mod chunk;
+mod inventory;
 mod movement;
 mod names;
 mod world;
 
 pub use chunk::{Chunk, global_coords, local_index};
+pub use inventory::{Inventory, InventoryError, ItemStack};
 pub use movement::{
     FIXED_ONE, GRAVITY, JUMP_VELOCITY, MAX_FALL_SPEED, MAX_SUBSTEP, MOVE_SPEED, MovementInput,
     PLAYER_HALF_WIDTH, PLAYER_HEIGHT, PLAYER_WIDTH, PlayerState, collides,
