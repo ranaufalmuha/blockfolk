@@ -102,7 +102,7 @@ Satu task ID per coding-agent run. Semua task di bawah menggunakan dependency an
 - Acceptance: nama game konsisten, ticker placeholder, semua R01–R10 terlacak; unresolved decisions dicatat. Tidak ada source code feature dalam task ini.
 
 ### P0-02 — Install and pin Arctis references
-- [ ] **Status:** TODO. **Depends:** P0-01.
+- [x] **Status:** DONE. **Depends:** P0-01.
 - Scope: resolve skill game + Bevy references dan monorepo dari repository Arctis; record commit/revision, cara instalasi yang benar dan applied rules. Periksa file lokal apabila agent sudah punya skill.
 - Acceptance: revision dapat diulang oleh developer lain; ownership/allowed dependencies jelas; tidak mengklaim validator executable yang tidak tersedia. Buat aturan agent minimum bila `AGENTS.md` belum ada atau catat kebutuhan file terpisah.
 

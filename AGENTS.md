@@ -6,6 +6,26 @@ Blockfolk is a fully on-chain 2D multiplayer sandbox. Read `docs/GDG.md` for pro
 
 Arctis Game Architecture is the primary structure standard. Pinned source: `ranaufalmuha/arctis-skills@16ac02d736097ca9cf23a6a8e44c41b1b3b632e8` (`skills/architecture/game`, `skills/architecture/monorepo`). The skills are architecture guidance, not an executable validator.
 
+### Arctis reference pin
+
+- Repository: `https://github.com/ranaufalmuha/arctis-skills.git`
+- Revision: `16ac02d736097ca9cf23a6a8e44c41b1b3b632e8` (verified equal to upstream `main` on 2026-12-15)
+- Reproduce: `git clone https://github.com/ranaufalmuha/arctis-skills.git /tmp/arctis-skills && git -C /tmp/arctis-skills checkout 16ac02d736097ca9cf23a6a8e44c41b1b3b632e8`
+- Local agent skills checked: no `arctis` game/monorepo skill installed under `~/.claude/skills`; instantiated Unity-only game skills are not applicable to this Bevy project.
+- Files reviewed: `skills/architecture/game/SKILL.md` and references `structure`, `boundaries`, `lifecycle`, `assets`, `testing`, `multiplayer`, `enforcement`, `engines/bevy`; `skills/architecture/monorepo/SKILL.md`; `templates/AGENTS.md`.
+- No bundled executable game-architecture validator exists. Validation is Cargo checks/tests, Bevy runtime smoke, WASM/SBF builds and manual review; none proves ECS writer ownership, schedule order or asset paths.
+
+Applied boundary rules:
+
+| Consumer | Allowed | Forbidden |
+| --- | --- | --- |
+| Composition | Feature public entrypoints/contracts, shared, engine bootstrap | Feature internals, gameplay rules |
+| Feature gameplay | Own rules/contracts, shared, engine simulation, declared cross-feature contracts | Presentation, concrete adapters, composition, another feature's internals |
+| Feature presentation | Own commands/read models, shared, rendering/audio/UI | Authoritative state mutation or storage access |
+| Feature infrastructure | Own contracts, shared, transport/storage/platform APIs | Gameplay decisions, composition |
+| Feature contracts | Stable value types, shared, justified engine types | Implementation, composition, presentation |
+| Shared | Shared and engine primitives | Features or composition |
+
 - Composition connects features: `apps/game/src/composition/`.
 - Features own gameplay, state, presentation and adapters: `apps/game/src/features/<name>/`.
 - Shared holds only feature-independent primitives with real consumers: `apps/game/src/shared/`.
