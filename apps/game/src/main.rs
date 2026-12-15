@@ -1,6 +1,3 @@
-mod composition;
-mod features;
-
 fn main() {
-    composition::run();
+    blockfolk_game::composition::run();
 }

@@ -112,7 +112,7 @@ Satu task ID per coding-agent run. Semua task di bawah menggunakan dependency an
 - Acceptance: workspace metadata valid, lockfile dibuat Cargo, `cargo metadata` dan minimal checks sukses; tidak ada dependencies Bevy/network ke program/core/protocol; tidak ada empty feature tree.
 
 ### P0-04 — Bevy native smoke
-- [ ] **Status:** TODO. **Depends:** P0-03.
+- [x] **Status:** DONE. **Depends:** P0-03.
 - Scope: Bevy minimal app dengan composition entry point; window/camera, satu sprite, resize dan exit. Kandidat versi dari TDD, pin yang kompatibel berdasarkan build.
 - Acceptance: native runtime menampilkan scene, clean shutdown, log engine/toolchain; asset original atau berlisensi; minimal test app dapat dibuat tanpa full runtime.
 
