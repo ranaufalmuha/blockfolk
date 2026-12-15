@@ -107,7 +107,7 @@ Satu task ID per coding-agent run. Semua task di bawah menggunakan dependency an
 - Acceptance: revision dapat diulang oleh developer lain; ownership/allowed dependencies jelas; tidak mengklaim validator executable yang tidak tersedia. Buat aturan agent minimum bila `AGENTS.md` belum ada atau catat kebutuhan file terpisah.
 
 ### P0-03 — Bootstrap Cargo workspace
-- [ ] **Status:** TODO. **Depends:** P0-02.
+- [x] **Status:** DONE. **Depends:** P0-02.
 - Scope: minimal root manifest, actual `apps/game`, `crates/game-protocol`, `crates/game-core`, `programs/game` sesuai kebutuhan build. `game-client` ditambah saat transport pertama dibuat. Ignore local secrets, generated artifacts dan target. Dokumentasikan host vs SBF toolchain.
 - Acceptance: workspace metadata valid, lockfile dibuat Cargo, `cargo metadata` dan minimal checks sukses; tidak ada dependencies Bevy/network ke program/core/protocol; tidak ada empty feature tree.
 
