@@ -8,7 +8,10 @@ use game_protocol::{
 
 use crate::names::{NameError, WorldName, world_id, world_seed};
 
-pub const GENERATOR_VERSION: u16 = 2;
+pub const GENERATOR_VERSION: u16 = 3;
+pub const DIRT_PERCENT: u32 = 75;
+pub const ROCK_PERCENT: u32 = 20;
+pub const LAVA_PERCENT: u32 = 5;
 pub const SPAWN_X: u16 = 50;
 pub const SPAWN_Y: u16 = 38;
 
@@ -178,14 +181,14 @@ fn generate_foreground(seed: &[u8; 32], x: u16, y: u16) -> u16 {
     if yi < surface {
         return TILE_AIR;
     }
-    let phase_dirt = (tile_hash(seed, 0, 0, 6) % 37) as i32;
-    let phase_rock = (tile_hash(seed, 0, 0, 7) % 29) as i32;
-    let dirt_end = 4 + smooth_wave(i32::from(x), 37, 1, phase_dirt);
-    let rock_end = dirt_end + 8 + smooth_wave(i32::from(x), 29, 1, phase_rock);
+    let depth_rows = (WORLD_HEIGHT - 1) as i32 - surface;
+    let lava_rows = ((depth_rows * LAVA_PERCENT as i32 + 50) / 100).max(1);
+    let dirt_rows = (depth_rows * DIRT_PERCENT as i32 + 50) / 100;
+    let rock_rows = (depth_rows - lava_rows - dirt_rows).max(0);
     let depth = yi - surface;
-    if depth <= dirt_end {
+    if depth < dirt_rows {
         TILE_DIRT
-    } else if depth <= rock_end {
+    } else if depth < dirt_rows + rock_rows {
         TILE_ROCK
     } else {
         TILE_LAVA
@@ -317,5 +320,41 @@ mod tests {
                 .unwrap();
             assert_eq!(surface, SPAWN_Y);
         }
+    }
+
+    #[test]
+    fn underground_mix_is_about_75_dirt_20_rock_5_lava() {
+        let world = World::generate("BLOCKFOLK", 1).unwrap();
+        let mut dirt = 0usize;
+        let mut rock = 0usize;
+        let mut lava = 0usize;
+        for x in 1..WORLD_WIDTH - 1 {
+            let mut surface = 0u16;
+            for y in 0..WORLD_HEIGHT - 1 {
+                if world.tile(LAYER_FOREGROUND, x, y) != Some(TILE_AIR) {
+                    surface = y;
+                    break;
+                }
+            }
+            for y in surface..WORLD_HEIGHT - 1 {
+                match world.tile(LAYER_FOREGROUND, x, y).unwrap() {
+                    TILE_DIRT => dirt += 1,
+                    TILE_ROCK => rock += 1,
+                    TILE_LAVA => {
+                        lava += 1;
+                        assert!(y >= WORLD_HEIGHT - 3, "lava not at bottom: x={x}, y={y}");
+                    }
+                    other => panic!("unexpected tile {other}"),
+                }
+            }
+        }
+        let total = dirt + rock + lava;
+        let dirt_pct = dirt * 100 / total;
+        let rock_pct = rock * 100 / total;
+        let lava_pct = lava * 100 / total;
+        assert!((70..=80).contains(&dirt_pct), "dirt {dirt_pct}%");
+        assert!((16..=24).contains(&rock_pct), "rock {rock_pct}%");
+        assert!((3..=8).contains(&lava_pct), "lava {lava_pct}%");
+        assert_eq!(DIRT_PERCENT + ROCK_PERCENT + LAVA_PERCENT, 100);
     }
 }
