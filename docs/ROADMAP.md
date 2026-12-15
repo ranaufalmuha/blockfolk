@@ -195,7 +195,7 @@ Satu task ID per coding-agent run. Semua task di bawah menggunakan dependency an
 - Acceptance: same canonical input → exact same tiles across host/browser/SBF test vectors; different generations may vary; protected spawn valid, invalid names rejected; generation version retained for locked worlds.
 
 ### P2-03 — Chunk grid and edge handling
-- [ ] **Status:** TODO. **Depends:** P2-02.
+- [x] **Status:** DONE. **Depends:** P2-02.
 - Scope: tile-to-chunk mapping, 13 × 8 chunk grid, foreground/background, edge padding, chunk delta/read model. Initialize virtual chunks from generator without on-chain writes for preview.
 - Acceptance: exactly 104 valid chunk coordinates; all 6,000 positions map correctly; padding outside 100 × 60 cannot be modified; local/global roundtrip tests.
 

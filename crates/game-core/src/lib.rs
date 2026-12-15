@@ -2,9 +2,11 @@
 
 extern crate alloc;
 
+mod chunk;
 mod names;
 mod world;
 
+pub use chunk::{Chunk, global_coords, local_index};
 pub use names::{MAX_WORLD_NAME_LEN, NameError, WorldName, world_id, world_seed};
 pub use world::{GENERATOR_VERSION, SPAWN_X, SPAWN_Y, World, is_protected};
 
