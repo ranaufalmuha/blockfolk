@@ -8,7 +8,7 @@ use game_protocol::{
 
 use crate::names::{NameError, WorldName, world_id, world_seed};
 
-pub const GENERATOR_VERSION: u16 = 1;
+pub const GENERATOR_VERSION: u16 = 2;
 pub const SPAWN_X: u16 = 50;
 pub const SPAWN_Y: u16 = 38;
 
@@ -145,6 +145,27 @@ pub fn is_protected(x: u16, y: u16) -> bool {
         || ((MIN_SPAWN_X..=MAX_SPAWN_X).contains(&x) && (MIN_SPAWN_Y..=MAX_SPAWN_Y).contains(&y))
 }
 
+fn smooth_wave(x: i32, period: i32, amplitude: i32, phase: i32) -> i32 {
+    let p = (x + phase).rem_euclid(period);
+    let half = period / 2;
+    let t = if p <= half { p } else { period - p };
+    (2 * t - half) * amplitude / half
+}
+
+fn hill_wave(seed: &[u8; 32], x: u16) -> i32 {
+    let phase1 = (tile_hash(seed, 0, 0, 4) % 53) as i32;
+    let phase2 = (tile_hash(seed, 0, 0, 5) % 21) as i32;
+    smooth_wave(i32::from(x), 53, 2, phase1) + smooth_wave(i32::from(x), 21, 1, phase2)
+}
+
+fn surface_height(seed: &[u8; 32], x: u16) -> i32 {
+    if (MIN_SPAWN_X..=MAX_SPAWN_X).contains(&x) {
+        return i32::from(SPAWN_Y);
+    }
+    let anchor = hill_wave(seed, SPAWN_X);
+    (i32::from(SPAWN_Y) + hill_wave(seed, x) - anchor).clamp(34, 41)
+}
+
 fn generate_foreground(seed: &[u8; 32], x: u16, y: u16) -> u16 {
     if x == 0 || x == WORLD_WIDTH - 1 || y == WORLD_HEIGHT - 1 {
         return TILE_BOUNDARY;
@@ -152,37 +173,30 @@ fn generate_foreground(seed: &[u8; 32], x: u16, y: u16) -> u16 {
     if (MIN_SPAWN_X..=MAX_SPAWN_X).contains(&x) && (MIN_SPAWN_Y..=MAX_SPAWN_Y).contains(&y) {
         return if y == SPAWN_Y { TILE_DIRT } else { TILE_AIR };
     }
-    let column_noise = (tile_hash(seed, x, 0, 1) % 9) as u16;
-    let surface = 33 + column_noise;
-    if y < surface {
-        TILE_AIR
-    } else if y == surface {
-        TILE_DIRT
-    } else {
-        let h = tile_hash(seed, x, y, 2) % 100;
-        if y > 52 && h < 12 {
-            TILE_LAVA
-        } else if h < 38 {
-            TILE_DIRT
-        } else {
-            TILE_ROCK
-        }
-    }
-}
-
-fn generate_background(seed: &[u8; 32], x: u16, y: u16, foreground: u16) -> u16 {
-    if foreground == TILE_AIR || foreground == TILE_BOUNDARY {
+    let surface = surface_height(seed, x);
+    let yi = i32::from(y);
+    if yi < surface {
         return TILE_AIR;
     }
-    let h = tile_hash(seed, x, y, 3) % 100;
-    if h < 45 {
-        TILE_AIR
-    } else if h < 75 {
+    let phase_dirt = (tile_hash(seed, 0, 0, 6) % 37) as i32;
+    let phase_rock = (tile_hash(seed, 0, 0, 7) % 29) as i32;
+    let dirt_end = 4 + smooth_wave(i32::from(x), 37, 1, phase_dirt);
+    let rock_end = dirt_end + 8 + smooth_wave(i32::from(x), 29, 1, phase_rock);
+    let depth = yi - surface;
+    if depth <= dirt_end {
         TILE_DIRT
-    } else if h < 96 {
+    } else if depth <= rock_end {
         TILE_ROCK
     } else {
         TILE_LAVA
+    }
+}
+
+fn generate_background(_seed: &[u8; 32], _x: u16, _y: u16, foreground: u16) -> u16 {
+    if foreground == TILE_AIR || foreground == TILE_BOUNDARY {
+        TILE_AIR
+    } else {
+        foreground
     }
 }
 
@@ -250,5 +264,58 @@ mod tests {
             &world_seed(world.name_hash(), 9, GENERATOR_VERSION)
         );
         let _ = format!("{:?}", world.name_hash());
+    }
+
+    #[test]
+    fn strata_follow_gentle_surface_with_ordered_bands() {
+        let world = World::generate("BLOCKFOLK", 1).unwrap();
+        let mut heights = alloc::vec::Vec::new();
+        for x in 1..WORLD_WIDTH - 1 {
+            let mut surface = None;
+            for y in 0..WORLD_HEIGHT - 1 {
+                if let Some(tile) = world.tile(LAYER_FOREGROUND, x, y) {
+                    if tile != TILE_AIR {
+                        surface = Some((y, tile));
+                        break;
+                    }
+                }
+            }
+            let (surface_y, surface_tile) = surface.expect("terrain surface");
+            assert_eq!(surface_tile, TILE_DIRT);
+            heights.push(surface_y);
+            let mut stage = 0u8;
+            let mut saw_lava = false;
+            for y in surface_y + 1..WORLD_HEIGHT - 1 {
+                let tile = world.tile(LAYER_FOREGROUND, x, y).unwrap();
+                let depth = y - surface_y;
+                match tile {
+                    TILE_DIRT => assert_eq!(stage, 0, "dirt below rock/lava at x={x}, y={y}"),
+                    TILE_ROCK => {
+                        assert!(stage <= 1, "rock below lava at x={x}, y={y}");
+                        stage = 1;
+                    }
+                    TILE_LAVA => {
+                        assert!(depth >= 8, "lava too shallow at x={x}, y={y}");
+                        stage = 2;
+                        saw_lava = true;
+                    }
+                    other => panic!("unexpected tile {other} at x={x}, y={y}"),
+                }
+            }
+            assert!(stage >= 1, "rock band missing at x={x}");
+            assert!(saw_lava, "lava band missing at x={x}");
+        }
+        let min = *heights.iter().min().unwrap();
+        let max = *heights.iter().max().unwrap();
+        assert!(max - min <= 7, "hills too extreme: {min}..{max}");
+        for pair in heights.windows(2) {
+            assert!(pair[0].abs_diff(pair[1]) <= 2, "surface step too steep");
+        }
+        for x in MIN_SPAWN_X..=MAX_SPAWN_X {
+            let surface = (0..WORLD_HEIGHT - 1)
+                .find(|y| world.tile(LAYER_FOREGROUND, x, *y) != Some(TILE_AIR))
+                .unwrap();
+            assert_eq!(surface, SPAWN_Y);
+        }
     }
 }
