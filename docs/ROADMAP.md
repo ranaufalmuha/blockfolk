@@ -185,7 +185,7 @@ Satu task ID per coding-agent run. Semua task di bawah menggunakan dependency an
 **Goal:** playable sandbox di native dan browser dengan shared deterministic core. Offline state adalah fixture/test saja; tidak boleh dipromosikan menjadi canonical inventory atau transferable asset. Reference GDG §3–5, §8, TDD §6–8.
 
 ### P2-01 — Shared protocol and deterministic types
-- [ ] **Status:** TODO. **Depends:** P1-08.
+- [x] **Status:** DONE. **Depends:** P1-08.
 - Scope: fixed-width types, constants, error codes, item/tile IDs, versioned little-endian wire format; golden bytes dan invalid decode tests. Pisahkan storage layout dari runtime Bevy types.
 - Acceptance: core/protocol compile host dan SBF-compatible; no unsafe padding/alignment assumptions, unknown version/opcode ditolak; bounds/overflow tests.
 
