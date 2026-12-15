@@ -8,10 +8,14 @@ use game_protocol::{
 
 use crate::names::{NameError, WorldName, world_id, world_seed};
 
-pub const GENERATOR_VERSION: u16 = 3;
+pub const GENERATOR_VERSION: u16 = 4;
 pub const DIRT_PERCENT: u32 = 75;
 pub const ROCK_PERCENT: u32 = 20;
 pub const LAVA_PERCENT: u32 = 5;
+
+const LAVA_ZONE_ROWS: i32 = 3;
+const LAVA_ZONE_CHANCE_PERCENT: u64 = 35;
+const ROCK_CHANCE_PERCENT: u64 = 21;
 pub const SPAWN_X: u16 = 50;
 pub const SPAWN_Y: u16 = 38;
 
@@ -181,17 +185,18 @@ fn generate_foreground(seed: &[u8; 32], x: u16, y: u16) -> u16 {
     if yi < surface {
         return TILE_AIR;
     }
-    let depth_rows = (WORLD_HEIGHT - 1) as i32 - surface;
-    let lava_rows = ((depth_rows * LAVA_PERCENT as i32 + 50) / 100).max(1);
-    let dirt_rows = (depth_rows * DIRT_PERCENT as i32 + 50) / 100;
-    let rock_rows = (depth_rows - lava_rows - dirt_rows).max(0);
-    let depth = yi - surface;
-    if depth < dirt_rows {
-        TILE_DIRT
-    } else if depth < dirt_rows + rock_rows {
+    if yi == surface {
+        return TILE_DIRT;
+    }
+    if yi >= (WORLD_HEIGHT as i32 - 1 - LAVA_ZONE_ROWS)
+        && tile_hash(seed, x, y, 9) % 100 < LAVA_ZONE_CHANCE_PERCENT
+    {
+        return TILE_LAVA;
+    }
+    if tile_hash(seed, x, y, 2) % 100 < ROCK_CHANCE_PERCENT {
         TILE_ROCK
     } else {
-        TILE_LAVA
+        TILE_DIRT
     }
 }
 
@@ -270,43 +275,15 @@ mod tests {
     }
 
     #[test]
-    fn strata_follow_gentle_surface_with_ordered_bands() {
+    fn surface_hills_are_gentle_and_spawn_is_flat() {
         let world = World::generate("BLOCKFOLK", 1).unwrap();
         let mut heights = alloc::vec::Vec::new();
         for x in 1..WORLD_WIDTH - 1 {
-            let mut surface = None;
-            for y in 0..WORLD_HEIGHT - 1 {
-                if let Some(tile) = world.tile(LAYER_FOREGROUND, x, y)
-                    && tile != TILE_AIR
-                {
-                    surface = Some((y, tile));
-                    break;
-                }
-            }
-            let (surface_y, surface_tile) = surface.expect("terrain surface");
-            assert_eq!(surface_tile, TILE_DIRT);
+            let surface_y = (0..WORLD_HEIGHT - 1)
+                .find(|y| world.tile(LAYER_FOREGROUND, x, *y) != Some(TILE_AIR))
+                .expect("terrain surface");
+            assert_eq!(world.tile(LAYER_FOREGROUND, x, surface_y), Some(TILE_DIRT));
             heights.push(surface_y);
-            let mut stage = 0u8;
-            let mut saw_lava = false;
-            for y in surface_y + 1..WORLD_HEIGHT - 1 {
-                let tile = world.tile(LAYER_FOREGROUND, x, y).unwrap();
-                let depth = y - surface_y;
-                match tile {
-                    TILE_DIRT => assert_eq!(stage, 0, "dirt below rock/lava at x={x}, y={y}"),
-                    TILE_ROCK => {
-                        assert!(stage <= 1, "rock below lava at x={x}, y={y}");
-                        stage = 1;
-                    }
-                    TILE_LAVA => {
-                        assert!(depth >= 8, "lava too shallow at x={x}, y={y}");
-                        stage = 2;
-                        saw_lava = true;
-                    }
-                    other => panic!("unexpected tile {other} at x={x}, y={y}"),
-                }
-            }
-            assert!(stage >= 1, "rock band missing at x={x}");
-            assert!(saw_lava, "lava band missing at x={x}");
         }
         let min = *heights.iter().min().unwrap();
         let max = *heights.iter().max().unwrap();
@@ -320,6 +297,42 @@ mod tests {
                 .unwrap();
             assert_eq!(surface, SPAWN_Y);
         }
+    }
+
+    #[test]
+    fn rock_and_lava_are_scattered_procedurally() {
+        let world = World::generate("BLOCKFOLK", 1).unwrap();
+        let lava_start = WORLD_HEIGHT - 1 - LAVA_ZONE_ROWS as u16;
+        let mut rock_above_lava_zone = 0usize;
+        let mut lava_in_zone = 0usize;
+        let mut rock_rows_with_rock = [false; 8];
+        for x in 1..WORLD_WIDTH - 1 {
+            let surface = (0..WORLD_HEIGHT - 1)
+                .find(|y| world.tile(LAYER_FOREGROUND, x, *y) != Some(TILE_AIR))
+                .unwrap();
+            for y in surface..WORLD_HEIGHT - 1 {
+                let tile = world.tile(LAYER_FOREGROUND, x, y).unwrap();
+                if tile == TILE_ROCK {
+                    if y < lava_start {
+                        rock_above_lava_zone += 1;
+                        let band = ((y - surface) as usize / 3).min(rock_rows_with_rock.len() - 1);
+                        rock_rows_with_rock[band] = true;
+                    }
+                } else if tile == TILE_LAVA {
+                    assert!(y >= lava_start, "lava outside bottom zone: x={x}, y={y}");
+                    lava_in_zone += 1;
+                }
+            }
+        }
+        assert!(
+            rock_above_lava_zone > 50,
+            "rock should be scattered inside dirt"
+        );
+        assert!(
+            rock_rows_with_rock.iter().filter(|seen| **seen).count() >= 2,
+            "rock should span multiple depth bands, not one neat layer"
+        );
+        assert!(lava_in_zone > 20);
     }
 
     #[test]
@@ -342,7 +355,10 @@ mod tests {
                     TILE_ROCK => rock += 1,
                     TILE_LAVA => {
                         lava += 1;
-                        assert!(y >= WORLD_HEIGHT - 3, "lava not at bottom: x={x}, y={y}");
+                        assert!(
+                            y >= WORLD_HEIGHT - 1 - LAVA_ZONE_ROWS as u16,
+                            "lava not at bottom: x={x}, y={y}"
+                        );
                     }
                     other => panic!("unexpected tile {other}"),
                 }
