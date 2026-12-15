@@ -3,10 +3,15 @@
 extern crate alloc;
 
 mod chunk;
+mod movement;
 mod names;
 mod world;
 
 pub use chunk::{Chunk, global_coords, local_index};
+pub use movement::{
+    FIXED_ONE, GRAVITY, JUMP_VELOCITY, MAX_FALL_SPEED, MAX_SUBSTEP, MOVE_SPEED, MovementInput,
+    PLAYER_HALF_WIDTH, PLAYER_HEIGHT, PLAYER_WIDTH, PlayerState, collides,
+};
 pub use names::{MAX_WORLD_NAME_LEN, NameError, WorldName, world_id, world_seed};
 pub use world::{GENERATOR_VERSION, SPAWN_X, SPAWN_Y, World, is_protected};
 

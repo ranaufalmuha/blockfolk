@@ -6,3 +6,5 @@ license.workspace = true
 
 [dependencies]
 bevy.workspace = true
+game-core.workspace = true
+game-protocol.workspace = true

@@ -200,12 +200,12 @@ Satu task ID per coding-agent run. Semua task di bawah menggunakan dependency an
 - Acceptance: exactly 104 valid chunk coordinates; all 6,000 positions map correctly; padding outside 100 × 60 cannot be modified; local/global roundtrip tests.
 
 ### P2-04 — World feature and tile rendering
-- [ ] **Status:** TODO. **Depends:** P2-03.
+- [x] **Status:** DONE. **Depends:** P2-03.
 - Scope: Arctis world plugin/contracts, tilemap rendering, camera-independent terrain projection, texture atlas/assets owner and dirty chunk redraw. Use actual Bevy pinned API.
 - Acceptance: two layers render native/browser; change one chunk updates required geometry; no presentation write to authoritative state; correct asset path and exit cleanup.
 
 ### P2-05 — Deterministic movement and collision
-- [ ] **Status:** TODO. **Depends:** P2-03.
+- [x] **Status:** DONE. **Depends:** P2-03.
 - Scope: pure fixed-point AABB tile physics, gravity, jump, boundary, collision and bounded timestep/input; shared test vectors. Resolve overlap policy with TDD before implementation.
 - Acceptance: stable floor/wall/ceiling collision, no tunneling within approved speed/step range, no out-of-world movement; deterministic results in host and SBF. No Bevy physics dependency inside core.
 
