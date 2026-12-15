@@ -8,14 +8,14 @@ use game_protocol::{
 
 use crate::names::{NameError, WorldName, world_id, world_seed};
 
-pub const GENERATOR_VERSION: u16 = 4;
-pub const DIRT_PERCENT: u32 = 75;
-pub const ROCK_PERCENT: u32 = 20;
+pub const GENERATOR_VERSION: u16 = 5;
+pub const DIRT_PERCENT: u32 = 90;
+pub const ROCK_PERCENT: u32 = 5;
 pub const LAVA_PERCENT: u32 = 5;
 
 const LAVA_ZONE_ROWS: i32 = 3;
 const LAVA_ZONE_CHANCE_PERCENT: u64 = 35;
-const ROCK_CHANCE_PERCENT: u64 = 21;
+const ROCK_CHANCE_PERCENT: u64 = 5;
 pub const SPAWN_X: u16 = 50;
 pub const SPAWN_Y: u16 = 38;
 
@@ -336,7 +336,7 @@ mod tests {
     }
 
     #[test]
-    fn underground_mix_is_about_75_dirt_20_rock_5_lava() {
+    fn underground_mix_is_about_90_dirt_5_rock_5_lava() {
         let world = World::generate("BLOCKFOLK", 1).unwrap();
         let mut dirt = 0usize;
         let mut rock = 0usize;
@@ -368,8 +368,8 @@ mod tests {
         let dirt_pct = dirt * 100 / total;
         let rock_pct = rock * 100 / total;
         let lava_pct = lava * 100 / total;
-        assert!((70..=80).contains(&dirt_pct), "dirt {dirt_pct}%");
-        assert!((16..=24).contains(&rock_pct), "rock {rock_pct}%");
+        assert!((85..=94).contains(&dirt_pct), "dirt {dirt_pct}%");
+        assert!((2..=8).contains(&rock_pct), "rock {rock_pct}%");
         assert!((3..=8).contains(&lava_pct), "lava {lava_pct}%");
         assert_eq!(DIRT_PERCENT + ROCK_PERCENT + LAVA_PERCENT, 100);
     }
