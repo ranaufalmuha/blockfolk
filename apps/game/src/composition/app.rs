@@ -4,6 +4,7 @@ use crate::features::inventory::InventoryPlugin;
 use crate::features::player::PlayerPlugin;
 use crate::features::world::WorldPlugin;
 
+use super::navigator::NavigatorPlugin;
 use super::world_flow::handle_block_actions;
 
 pub fn run() {
@@ -15,7 +16,7 @@ pub fn run() {
             }),
             ..default()
         }))
-        .add_plugins((WorldPlugin, PlayerPlugin, InventoryPlugin))
+        .add_plugins((WorldPlugin, PlayerPlugin, InventoryPlugin, NavigatorPlugin))
         .add_systems(Update, handle_block_actions)
         .run();
 }

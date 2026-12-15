@@ -225,7 +225,7 @@ Satu task ID per coding-agent run. Semua task di bawah menggunakan dependency an
 - Acceptance: invalid reach/cooldown/place rejected; successful break credits once, place consumes once; failed action leaves both states unchanged; different tile layers tested.
 
 ### P2-09 — World navigator and offline lifecycle
-- [ ] **Status:** TODO. **Depends:** P2-08.
+- [x] **Status:** DONE. **Depends:** P2-08.
 - Scope: simple menu, enter named world, exit, reset preview, clear local state and assets; separate offline mode visually from actual online.
 - Acceptance: repeat enter/leave/re-enter without duplicated entities/subscriptions; same name+generation reproducible; offline test items never become online balances.
 

@@ -76,9 +76,12 @@ fn spawn_hotbar(mut commands: Commands) {
                 position_type: PositionType::Absolute,
                 left: Val::Px(16.0),
                 bottom: Val::Px(16.0),
+                width: Val::Px(72.0 * 9.0 + 4.0 * 8.0),
+                height: Val::Px(48.0),
                 column_gap: Val::Px(4.0),
                 ..default()
             },
+            GlobalZIndex(5),
         ))
         .with_children(|parent| {
             for slot in 0..INVENTORY_SLOTS {
@@ -131,9 +134,6 @@ fn update_hotbar_labels(
     inventory: Res<InventoryState>,
     mut labels: Query<(&HotbarSlotLabel, &mut Text)>,
 ) {
-    if !inventory.is_changed() {
-        return;
-    }
     let selected = inventory.selected_slot();
     for (label, mut text) in &mut labels {
         let stack = inventory.inventory().slots()[label.0];
