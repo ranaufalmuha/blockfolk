@@ -36,8 +36,11 @@ cargo test --workspace
 cargo run -p blockfolk-game
 cargo check -p blockfolk-game --target wasm32-unknown-unknown
 trunk build
-python3 -m http.server 8765 -d web/dist
+./scripts/serve-web.sh            # binds 0.0.0.0:8080 for LAN access
+PORT=9000 ./scripts/serve-web.sh # custom port
 cargo build-sbf --manifest-path programs/game/Cargo.toml
 ```
+
+Serve for another device on the same network: run `./scripts/serve-web.sh`, then open `http://<this-machine-ip>:8080/` (for this machine: `http://192.168.100.145:8080/`). If the other device cannot connect, allow TCP port 8080 through the host firewall.
 
 Browser smoke recorded 2026-12-15 with Trunk 0.22.2 and Playwright Chromium headless shell on Linux WebGL2/SwiftShader: refresh, resize, Enter/D keyboard input and menu→world transition passed. Initial debug WASM bundle was ~324 MB; release optimization not yet measured.
