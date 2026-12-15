@@ -3,8 +3,8 @@
 **Version:** 0.1.0 — proposed implementation baseline  
 **Date:** 15 December 2026  
 **Status:** Pre-production; feasibility gates not yet executed  
-**Product specification:** [GDG.md](./GDG.md), v0.1.0  
-**Working title:** TBD  
+**Product specification:** [GDG.md](./GDG.md), v0.2.0  
+**Game title:** Blockfolk  
 **Working currency:** `$LOCK` (placeholder)  
 **Architecture:** Rust-first • Bevy • Pinocchio • Solana • MagicBlock
 
@@ -35,9 +35,11 @@
 
 ## 1. Purpose and precedence
 
-Dokumen ini menentukan cara mengimplementasikan multiplayer sandbox 2D yang telah didefinisikan di GDG. Audience utama adalah developer dan coding agent (Codex/Claude Code). GDG menentukan perilaku produk; TDD menentukan batas modul, authority, protocol, lifecycle, persistence, security dan verification. ROADMAP nantinya memecah requirement menjadi task; AGENTS merangkum aturan kerja agent.
+Dokumen ini menentukan cara mengimplementasikan multiplayer sandbox 2D yang telah didefinisikan di GDG. Audience utama adalah developer dan coding agent (Codex/Claude Code). GDG menentukan perilaku produk; TDD menentukan batas modul, authority, protocol, lifecycle, persistence, security dan verification. [ROADMAP.md](./ROADMAP.md) memecah requirement menjadi task; [AGENTS.md](../AGENTS.md) merangkum aturan kerja agent.
 
-**Technical supersession:** bagian GDG lama yang menyebut Phaser, React, TypeScript game logic, Anchor, Anchor IDL atau Anchor build tidak lagi menjadi pilihan implementasi. Gunakan Bevy, Pinocchio dan shared Rust core di TDD ini. TypeScript hanya adapter browser opsional. GDG asli belum diubah. Jika perbedaan menyangkut perilaku produk atau biaya player (bukan pilihan teknis tersebut), jangan diam-diam mengganti GDG; catat dan minta keputusan pemilik project.
+**Precedence:** GDG (v0.2.0) owns product behavior and player cost; TDD owns technical implementation and validation; ROADMAP orders work and records evidence; AGENTS defines agent workflow. If an unresolved conflict affects product behavior or player cost, stop and get an owner decision; do not substitute silently.
+
+**Technical supersession:** bagian GDG lama yang menyebut Phaser, React, TypeScript game logic, Anchor, Anchor IDL atau Anchor build tidak lagi menjadi pilihan implementasi. Gunakan Bevy, Pinocchio dan shared Rust core di TDD ini. TypeScript hanya adapter browser opsional. GDG v0.2.0 sudah menyelaraskan referensi stack. Jika perbedaan menyangkut perilaku produk atau biaya player (bukan pilihan teknis tersebut), jangan diam-diam mengganti GDG; catat dan minta keputusan pemilik project.
 
 ### 1.1 Requirement status
 
@@ -142,10 +144,11 @@ A static browser app may use caches in memory, telemetry and optional read-only 
 
 ```text
 repository/
-├── GDG.md
-├── TDD.md
-├── AGENTS.md                     # planned; use Arctis template adapted to this repo
-├── ROADMAP.md                    # planned
+├── docs/
+│   ├── GDG.md
+│   ├── TDD.md
+│   └── ROADMAP.md
+├── AGENTS.md
 ├── README.md
 ├── Cargo.toml
 ├── Cargo.lock

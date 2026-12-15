@@ -1,6 +1,6 @@
 # Agent instructions — Blockfolk
 
-Blockfolk is a fully on-chain 2D multiplayer sandbox. Read `GDG.md` for product behavior and `TDD.md` for implementation constraints. If they conflict on product behavior or player cost, stop and ask; never silently substitute.
+Blockfolk is a fully on-chain 2D multiplayer sandbox. Read `docs/GDG.md` for product behavior (v0.2.0), `docs/TDD.md` for implementation constraints (v0.1.0), and `docs/ROADMAP.md` for task order and evidence. Precedence: GDG owns product behavior and player cost; TDD owns technical implementation; ROADMAP orders work; this file defines agent workflow. If documents conflict on product behavior or player cost, stop and ask; never silently substitute.
 
 ## Architecture
 

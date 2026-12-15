@@ -2,8 +2,9 @@
 
 Fully on-chain 2D multiplayer sandbox. Bevy client, Pinocchio program on Solana, MagicBlock ephemeral rollups for active world authority.
 
-- Product: [GDG.md](./GDG.md)
-- Technical design: [TDD.md](./TDD.md)
+- Product: [docs/GDG.md](./docs/GDG.md)
+- Technical design: [docs/TDD.md](./docs/TDD.md)
+- Roadmap: [docs/ROADMAP.md](./docs/ROADMAP.md)
 - Agent rules: [AGENTS.md](./AGENTS.md)
 
 ## Layout

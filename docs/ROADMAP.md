@@ -97,7 +97,7 @@ Satu task ID per coding-agent run. Semua task di bawah menggunakan dependency an
 **Goal:** membuktikan toolchain end-to-end dengan project minimal, bukan membuat semua module kosong. Reference TDD §2–9, §18–19.
 
 ### P0-01 — Synchronize baseline documents
-- [ ] **Status:** TODO. **Depends:** none.
+- [x] **Status:** DONE. **Depends:** none.
 - Scope: inspect actual repository dan GDG/TDD; selaraskan header TDD ke Blockfolk/GDG v0.2.0; tetapkan precedence; baca `AGENTS.md` jika tersedia. Jangan merevisi gameplay, token policy atau memilih versi dependency tanpa test.
 - Acceptance: nama game konsisten, ticker placeholder, semua R01–R10 terlacak; unresolved decisions dicatat. Tidak ada source code feature dalam task ini.
 
