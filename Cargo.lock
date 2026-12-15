@@ -2678,6 +2678,7 @@ name = "game-core"
 version = "0.1.0"
 dependencies = [
  "game-protocol",
+ "sha2",
 ]
 
 [[package]]

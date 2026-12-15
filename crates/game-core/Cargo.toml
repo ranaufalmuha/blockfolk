@@ -6,3 +6,4 @@ license.workspace = true
 
 [dependencies]
 game-protocol.workspace = true
+sha2 = { version = "0.10", default-features = false }

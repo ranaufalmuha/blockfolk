@@ -190,7 +190,7 @@ Satu task ID per coding-agent run. Semua task di bawah menggunakan dependency an
 - Acceptance: core/protocol compile host dan SBF-compatible; no unsafe padding/alignment assumptions, unknown version/opcode ditolak; bounds/overflow tests.
 
 ### P2-02 — World name, seed and generator
-- [ ] **Status:** TODO. **Depends:** P2-01.
+- [x] **Status:** DONE. **Depends:** P2-01.
 - Scope: normalize/validate names, domain-separated seed with generation ID + generator version, deterministic integer generator; dirt/rock/lava dan protected spawn/bedrock sesuai product rules. No valuable natural resource.
 - Acceptance: same canonical input → exact same tiles across host/browser/SBF test vectors; different generations may vary; protected spawn valid, invalid names rejected; generation version retained for locked worlds.
 

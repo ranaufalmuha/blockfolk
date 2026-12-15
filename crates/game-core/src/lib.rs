@@ -1,5 +1,13 @@
 #![cfg_attr(not(test), no_std)]
 
+extern crate alloc;
+
+mod names;
+mod world;
+
+pub use names::{MAX_WORLD_NAME_LEN, NameError, WorldName, world_id, world_seed};
+pub use world::{GENERATOR_VERSION, SPAWN_X, SPAWN_Y, World, is_protected};
+
 use game_protocol::{CHUNK_SIDE, CHUNKS_X, CHUNKS_Y, WORLD_HEIGHT, WORLD_WIDTH};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
