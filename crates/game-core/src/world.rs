@@ -273,11 +273,11 @@ mod tests {
         for x in 1..WORLD_WIDTH - 1 {
             let mut surface = None;
             for y in 0..WORLD_HEIGHT - 1 {
-                if let Some(tile) = world.tile(LAYER_FOREGROUND, x, y) {
-                    if tile != TILE_AIR {
-                        surface = Some((y, tile));
-                        break;
-                    }
+                if let Some(tile) = world.tile(LAYER_FOREGROUND, x, y)
+                    && tile != TILE_AIR
+                {
+                    surface = Some((y, tile));
+                    break;
                 }
             }
             let (surface_y, surface_tile) = surface.expect("terrain surface");
