@@ -20,7 +20,13 @@ Structure follows Arctis Game Architecture (`ranaufalmuha/arctis-skills@16ac02d`
 
 ## Status
 
-Phase 0 only: workspace initialized, dependencies pinned (`bevy = 0.20.1`, `pinocchio = 0.12.0`), minimal native client and program entrypoint. Feasibility gates G0–G7 are **NOT RUN**. No token, economy, deployment or audit exists.
+Offline preview is playable in native and browser builds (`P0-01..P0-05`, `P2-01..P2-10`): deterministic 100 × 60 two-layer world, fixed-point movement/collision, camera, inventory/hotbar, break/place and offline navigator. All items are local test fixtures; nothing connects to Solana yet.
+
+Smart-contract and MagicBlock ER work (`P0-06..P0-08`, `P1`, `P3+`) is intentionally untouched. Gates G0–G7 are **NOT RUN**. No token, economy, deployment or audit exists.
+
+## Controls
+
+Menu: type world name, Enter to enter, Esc to exit. In world: WASD/Arrows move, Space/W jump, LMB break, RMB place, 1–9 hotbar, R reset preview, Esc back to menu.
 
 ## Commands
 
@@ -29,5 +35,9 @@ cargo check --workspace
 cargo test --workspace
 cargo run -p blockfolk-game
 cargo check -p blockfolk-game --target wasm32-unknown-unknown
+trunk build
+python3 -m http.server 8765 -d web/dist
 cargo build-sbf --manifest-path programs/game/Cargo.toml
 ```
+
+Browser smoke recorded 2026-12-15 with Trunk 0.22.2 and Playwright Chromium headless shell on Linux WebGL2/SwiftShader: refresh, resize, Enter/D keyboard input and menu→world transition passed. Initial debug WASM bundle was ~324 MB; release optimization not yet measured.

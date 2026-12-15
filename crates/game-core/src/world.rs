@@ -129,9 +129,11 @@ fn mix64(mut value: u64) -> u64 {
 }
 
 fn tile_hash(seed: &[u8; 32], x: u16, y: u16, salt: u64) -> u64 {
-    let words = seed.chunks_exact(8).fold(0u64, |acc, chunk| {
-        acc ^ u64::from_le_bytes(chunk.try_into().unwrap_or([0; 8]))
-    });
+    let words = seed
+        .as_chunks::<8>()
+        .0
+        .iter()
+        .fold(0u64, |acc, chunk| acc ^ u64::from_le_bytes(*chunk));
     let coord = (x as u64) | ((y as u64) << 16);
     mix64(words ^ coord.wrapping_mul(0x9e3779b97f4a7c15) ^ salt)
 }

@@ -117,7 +117,7 @@ Satu task ID per coding-agent run. Semua task di bawah menggunakan dependency an
 - Acceptance: native runtime menampilkan scene, clean shutdown, log engine/toolchain; asset original atau berlisensi; minimal test app dapat dibuat tanpa full runtime.
 
 ### P0-05 — Bevy browser smoke
-- [ ] **Status:** TODO. **Depends:** P0-04.
+- [x] **Status:** DONE. Evidence: Trunk 0.22.2 build + Playwright Chromium headless shell WebGL2 smoke on 2026-12-15 (refresh, resize, Enter/D input, menu→world screenshot). **Depends:** P0-04.
 - Scope: WASM build, minimal web shell, WebGL2 baseline, asset loading, input/resize dan browser diagnostics. Pilih Trunk atau equivalent dengan bukti, bukan karena popularitas.
 - Acceptance: actual browser menjalankan scene; refresh, resize, keyboard input berhasil; tidak cukup hanya WASM compilation. Catat browser/OS dan ukuran build awal.
 
@@ -230,7 +230,7 @@ Satu task ID per coding-agent run. Semua task di bawah menggunakan dependency an
 - Acceptance: repeat enter/leave/re-enter without duplicated entities/subscriptions; same name+generation reproducible; offline test items never become online balances.
 
 ### P2-10 — Offline milestone review
-- [ ] **Status:** TODO. **Depends:** P2-09.
+- [x] **Status:** DONE. Evidence: 28 core tests, 3 protocol tests, native/browser preview smoke; procedural placeholder tile sprites; smart-contract steps intentionally not started. **Depends:** P2-09.
 - Scope: smoke native/browser, core/protocol parity tests, Arctis review; record minimal playable demonstration.
 - Acceptance: player can move, jump, break and place in deterministic 100 × 60 world; inventory/hotbar reflect changes; no conventional backend. This is not G2, not production.
 

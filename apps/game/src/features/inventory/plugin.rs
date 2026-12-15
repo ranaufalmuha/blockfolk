@@ -53,7 +53,7 @@ pub struct InventoryPlugin;
 impl Plugin for InventoryPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<InventoryState>()
-            .add_systems(Startup, spawn_hotbar)
+            .add_systems(PostStartup, spawn_hotbar)
             .add_systems(Update, (select_hotbar, update_hotbar_labels).chain());
     }
 }
@@ -74,40 +74,50 @@ fn spawn_hotbar(mut commands: Commands) {
             HotbarRoot,
             Node {
                 position_type: PositionType::Absolute,
-                left: Val::Px(16.0),
-                bottom: Val::Px(16.0),
-                width: Val::Px(72.0 * 9.0 + 4.0 * 8.0),
-                height: Val::Px(48.0),
-                column_gap: Val::Px(4.0),
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::FlexEnd,
+                align_items: AlignItems::FlexStart,
+                padding: UiRect {
+                    left: Val::Px(16.0),
+                    bottom: Val::Px(16.0),
+                    ..default()
+                },
                 ..default()
             },
-            GlobalZIndex(5),
         ))
-        .with_children(|parent| {
-            for slot in 0..INVENTORY_SLOTS {
-                parent
-                    .spawn((
-                        Node {
-                            width: Val::Px(72.0),
-                            height: Val::Px(48.0),
-                            justify_content: JustifyContent::Center,
-                            align_items: AlignItems::Center,
-                            ..default()
-                        },
-                        BackgroundColor(Color::srgba(0.08, 0.1, 0.16, 0.8)),
-                    ))
-                    .with_children(|cell| {
-                        cell.spawn((
-                            Text::new("---"),
-                            TextFont {
-                                font_size: FontSize::Px(12.0),
+        .with_children(|root| {
+            root.spawn(Node {
+                column_gap: Val::Px(4.0),
+                ..default()
+            })
+            .with_children(|parent| {
+                for slot in 0..INVENTORY_SLOTS {
+                    parent
+                        .spawn((
+                            Node {
+                                width: Val::Px(72.0),
+                                height: Val::Px(48.0),
+                                justify_content: JustifyContent::Center,
+                                align_items: AlignItems::Center,
                                 ..default()
                             },
-                            TextColor(Color::WHITE),
-                            HotbarSlotLabel(slot),
-                        ));
-                    });
-            }
+                            BackgroundColor(Color::srgba(0.08, 0.1, 0.16, 0.8)),
+                        ))
+                        .with_children(|cell| {
+                            cell.spawn((
+                                Text::new("---"),
+                                TextFont {
+                                    font_size: FontSize::Px(12.0),
+                                    ..default()
+                                },
+                                TextColor(Color::WHITE),
+                                HotbarSlotLabel(slot),
+                            ));
+                        });
+                }
+            });
         });
 }
 

@@ -60,4 +60,4 @@ Report each check as passed, failed or not run with the reason. Program builds r
 
 ## Status
 
-Phase 0: workspace, toolchain pin, minimal native Bevy app and minimal Pinocchio program. No gate has been executed or passed. `Cargo.lock` is generated and tracked; review dependency changes.
+Offline prefix `P0-01..P0-05` and `P2-01..P2-10` are implemented as an offline-only Bevy preview; Solana/MagicBlock/on-chain tasks (`P0-06+`, `P1`, `P3+`) are deliberately deferred. No gate has been executed or passed. `Cargo.lock` is generated and tracked; review dependency changes.
