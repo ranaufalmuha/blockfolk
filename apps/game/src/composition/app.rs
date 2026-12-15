@@ -1,16 +1,17 @@
 use bevy::prelude::*;
 
+use crate::features::player::PlayerPlugin;
 use crate::features::world::WorldPlugin;
 
 pub fn run() {
     App::new()
         .add_plugins(DefaultPlugins.set(WindowPlugin {
             primary_window: Some(Window {
-                title: "Blockfolk".into(),
+                title: "Blockfolk — Offline Preview".into(),
                 ..default()
             }),
             ..default()
         }))
-        .add_plugins(WorldPlugin)
+        .add_plugins((WorldPlugin, PlayerPlugin))
         .run();
 }

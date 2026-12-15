@@ -210,7 +210,7 @@ Satu task ID per coding-agent run. Semua task di bawah menggunakan dependency an
 - Acceptance: stable floor/wall/ceiling collision, no tunneling within approved speed/step range, no out-of-world movement; deterministic results in host and SBF. No Bevy physics dependency inside core.
 
 ### P2-06 — Player feature and camera
-- [ ] **Status:** TODO. **Depends:** P2-04, P2-05.
+- [x] **Status:** DONE. **Depends:** P2-04, P2-05.
 - Scope: input intent, predicted avatar, camera follow, visual animation; feature owns player state and consumes world `TileQuery` contract. Distinguish frame rendering from fixed simulation.
 - Acceptance: move/jump playable native/browser, stable schedule order, clean world transition, no world→player private import.
 
