@@ -220,7 +220,7 @@ Satu task ID per coding-agent run. Semua task di bawah menggunakan dependency an
 - Acceptance: quantity bounds, full inventory, invalid slot and overflow tested; UI observes state and emits intent; selection and projection writers explicit.
 
 ### P2-08 — Local break and place
-- [ ] **Status:** TODO. **Depends:** P2-07.
+- [x] **Status:** DONE. **Depends:** P2-07.
 - Scope: reach, target tile/layer, cooldown, protected tile, collision policy, inventory consumption/credit, atomic pure rule transition. Composition passes player/item intent through contracts.
 - Acceptance: invalid reach/cooldown/place rejected; successful break credits once, place consumes once; failed action leaves both states unchanged; different tile layers tested.
 

@@ -43,8 +43,8 @@ impl TileEntities {
 
 pub fn tile_world_position(x: u16, y: u16) -> Vec2 {
     Vec2::new(
-        x as f32 * TILE_SIZE,
-        (WORLD_HEIGHT as f32 - 1.0 - y as f32) * TILE_SIZE,
+        x as f32 * TILE_SIZE + TILE_SIZE * 0.5,
+        (WORLD_HEIGHT as f32 - 1.0 - y as f32) * TILE_SIZE + TILE_SIZE * 0.5,
     )
 }
 

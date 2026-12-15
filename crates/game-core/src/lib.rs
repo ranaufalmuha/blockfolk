@@ -6,6 +6,7 @@ mod chunk;
 mod inventory;
 mod movement;
 mod names;
+mod rules;
 mod world;
 
 pub use chunk::{Chunk, global_coords, local_index};
@@ -15,6 +16,9 @@ pub use movement::{
     PLAYER_HALF_WIDTH, PLAYER_HEIGHT, PLAYER_WIDTH, PlayerState, collides,
 };
 pub use names::{MAX_WORLD_NAME_LEN, NameError, WorldName, world_id, world_seed};
+pub use rules::{
+    ACTION_COOLDOWN_TICKS, ActionError, REACH_TILES, break_block, place_block, tick_action_cooldown,
+};
 pub use world::{GENERATOR_VERSION, SPAWN_X, SPAWN_Y, World, is_protected};
 
 use game_protocol::{CHUNK_SIDE, CHUNKS_X, CHUNKS_Y, WORLD_HEIGHT, WORLD_WIDTH};

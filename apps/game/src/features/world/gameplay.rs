@@ -1,5 +1,8 @@
 use bevy::prelude::*;
-use game_core::{NameError, World};
+use game_core::{
+    ActionError, Inventory, NameError, PlayerState, World, break_block, place_block,
+    tick_action_cooldown,
+};
 use game_protocol::{LAYER_BACKGROUND, LAYER_FOREGROUND, WORLD_HEIGHT, WORLD_WIDTH};
 
 use super::contracts::{TileQuery, WorldInfo};
@@ -11,6 +14,7 @@ pub struct WorldState {
     revision: u64,
     foreground_revision: Vec<u64>,
     background_revision: Vec<u64>,
+    action_cooldown: u32,
 }
 
 impl WorldState {
@@ -28,6 +32,7 @@ impl WorldState {
             revision: 1,
             foreground_revision: vec![1; cells],
             background_revision: vec![1; cells],
+            action_cooldown: 0,
         }
     }
 
@@ -85,6 +90,62 @@ impl WorldState {
 
     pub fn is_protected(&self, x: u16, y: u16) -> bool {
         game_core::is_protected(x, y)
+    }
+
+    pub fn tick_action_cooldown(&mut self) {
+        tick_action_cooldown(&mut self.action_cooldown);
+    }
+
+    pub fn break_block_at(
+        &mut self,
+        inventory: &mut Inventory,
+        player: &PlayerState,
+        layer: u8,
+        x: u16,
+        y: u16,
+    ) -> Result<u16, ActionError> {
+        let item = break_block(
+            &mut self.world,
+            inventory,
+            player,
+            layer,
+            x,
+            y,
+            &mut self.action_cooldown,
+        )?;
+        self.mark_tile_changed(layer, x, y);
+        Ok(item)
+    }
+
+    pub fn place_block_at(
+        &mut self,
+        inventory: &mut Inventory,
+        player: &PlayerState,
+        layer: u8,
+        x: u16,
+        y: u16,
+    ) -> Result<u16, ActionError> {
+        let tile = place_block(
+            &mut self.world,
+            inventory,
+            player,
+            layer,
+            x,
+            y,
+            &mut self.action_cooldown,
+        )?;
+        self.mark_tile_changed(layer, x, y);
+        Ok(tile)
+    }
+
+    fn mark_tile_changed(&mut self, layer: u8, x: u16, y: u16) {
+        self.revision = self.revision.wrapping_add(1).max(1);
+        let idx = (y as usize) * (WORLD_WIDTH as usize) + x as usize;
+        if layer == LAYER_BACKGROUND {
+            self.background_revision[idx] = self.revision;
+        } else {
+            self.foreground_revision[idx] = self.revision;
+        }
     }
 }
 

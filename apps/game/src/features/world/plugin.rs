@@ -11,8 +11,13 @@ impl Plugin for WorldPlugin {
             .insert_resource(WorldState::new("BLOCKFOLK", 1))
             .init_resource::<TileEntities>()
             .add_systems(Startup, spawn_camera)
+            .add_systems(FixedUpdate, tick_cooldown)
             .add_systems(Update, sync_tile_entities);
     }
+}
+
+fn tick_cooldown(mut world: ResMut<WorldState>) {
+    world.tick_action_cooldown();
 }
 
 fn spawn_camera(mut commands: Commands) {
