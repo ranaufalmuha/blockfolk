@@ -1,0 +1,29 @@
+.DS_Store
+
+# Rust build output
+/target/
+**/target/
+*.rs.bk
+
+# Browser build output
+/dist/
+/web/dist/
+.trunk/
+
+# Editors
+.idea/
+.vscode/
+*.swp
+
+# Local configuration and secrets
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+*.p12
+*.pfx
+*.secret
+
+# Dependencies
+node_modules/

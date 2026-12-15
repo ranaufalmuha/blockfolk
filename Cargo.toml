@@ -1,0 +1,27 @@
+[workspace]
+resolver = "3"
+members = [
+    "apps/game",
+    "crates/game-protocol",
+    "crates/game-core",
+    "programs/game",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+license = "MIT OR Apache-2.0"
+
+[workspace.dependencies]
+bevy = { version = "=0.20.1", default-features = false, features = [
+    "default_app",
+    "2d_api",
+    "bevy_sprite_render",
+    "bevy_winit",
+    "multi_threaded",
+    "x11",
+    "webgl2",
+] }
+game-core = { path = "crates/game-core" }
+game-protocol = { path = "crates/game-protocol" }
+pinocchio = "=0.12.0"
