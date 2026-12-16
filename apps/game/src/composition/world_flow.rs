@@ -4,6 +4,7 @@ use game_protocol::{LAYER_FOREGROUND, WORLD_HEIGHT, WORLD_WIDTH};
 use crate::features::inventory::InventoryState;
 use crate::features::player::PlayerView;
 use crate::features::world::{TILE_SIZE, WorldState};
+use crate::shared::audio::play_sfx;
 
 pub fn handle_block_actions(
     mouse: Res<ButtonInput<MouseButton>>,
@@ -42,20 +43,28 @@ pub fn handle_block_actions(
         return;
     }
     if break_click {
-        let _ = world.break_block_at(
+        if world
+            .break_block_at(
+                inventory.inventory_mut(),
+                &player.state,
+                LAYER_FOREGROUND,
+                tx,
+                ty,
+            )
+            .is_ok()
+        {
+            play_sfx("break");
+        }
+    } else if world
+        .place_block_at(
             inventory.inventory_mut(),
             &player.state,
             LAYER_FOREGROUND,
             tx,
             ty,
-        );
-    } else {
-        let _ = world.place_block_at(
-            inventory.inventory_mut(),
-            &player.state,
-            LAYER_FOREGROUND,
-            tx,
-            ty,
-        );
+        )
+        .is_ok()
+    {
+        play_sfx("place");
     }
 }

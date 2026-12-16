@@ -6,14 +6,116 @@
     <title>Blockfolk — Offline Preview</title>
     <link rel="icon" href="data:," />
     <link data-trunk rel="rust" href="../apps/game" data-bin="blockfolk-game" />
+    <link data-trunk rel="copy-dir" href="../apps/game/assets" />
+    <script>
+      // Original WAV assets, played through WebAudio in the browser shell.
+      (() => {
+        const SOURCES = {
+          music: "assets/audio/shared/background.wav",
+          break: "assets/audio/features/world/break.wav",
+          place: "assets/audio/features/world/place.wav",
+          jump: "assets/audio/features/player/jump.wav",
+          confirm: "assets/audio/shared/ui_confirm.wav",
+          type: "assets/audio/shared/ui_type.wav",
+        };
+        const volumes = { music: 0.28, type: 0.35, jump: 0.45, confirm: 0.55, break: 0.55, place: 0.55 };
+        const buffers = {};
+        const loads = {};
+        let ctx = null;
+        let master = null;
+        let musicStarted = false;
+
+        for (const [cue, url] of Object.entries(SOURCES)) {
+          loads[cue] = fetch(new URL(url, document.baseURI)).then((res) => {
+            if (!res.ok) throw new Error(`HTTP ${res.status}`);
+            return res.arrayBuffer();
+          });
+        }
+
+        function ensure() {
+          if (ctx) return ctx;
+          const AC = window.AudioContext || window.webkitAudioContext;
+          if (!AC) return null;
+          ctx = new AC();
+          master = ctx.createGain();
+          master.gain.value = 0.85;
+          master.connect(ctx.destination);
+          return ctx;
+        }
+
+        async function buffer(cue) {
+          if (buffers[cue]) return buffers[cue];
+          if (!ctx || !loads[cue]) return null;
+          const data = await loads[cue];
+          buffers[cue] = await ctx.decodeAudioData(data.slice(0));
+          return buffers[cue];
+        }
+
+        async function startMusic() {
+          if (!ctx || musicStarted) return;
+          musicStarted = true;
+          try {
+            const buf = await buffer("music");
+            if (!buf || !ctx) return;
+            const gain = ctx.createGain();
+            gain.gain.value = 0.0001;
+            gain.connect(master);
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            src.loop = true;
+            src.connect(gain);
+            src.start();
+            gain.gain.linearRampToValueAtTime(volumes.music, ctx.currentTime + 1.5);
+          } catch (err) {
+            musicStarted = false;
+            console.warn("audio music failed", err);
+          }
+        }
+
+        function unlock() {
+          const c = ensure();
+          if (!c) return;
+          if (c.state === "suspended") c.resume().catch(() => {});
+          startMusic();
+        }
+
+        async function sfx(cue) {
+          unlock();
+          if (!ctx) return;
+          try {
+            const buf = await buffer(cue);
+            if (!buf) return;
+            const src = ctx.createBufferSource();
+            src.buffer = buf;
+            const gain = ctx.createGain();
+            gain.gain.value = volumes[cue] ?? 0.5;
+            src.connect(gain);
+            gain.connect(master);
+            src.start();
+          } catch (err) {
+            console.warn("audio sfx failed", cue, err);
+          }
+        }
+
+        window.addEventListener("pointerdown", unlock, true);
+        window.addEventListener("keydown", unlock, true);
+        window.blockfolkAudio = { sfx };
+      })();
+    </script>
     <script>
       window.addEventListener("error", (event) => {
         const el = document.getElementById("status");
-        if (el) el.textContent = "ERROR: " + (event.message || event.error || "unknown error");
+        if (el) {
+          el.style.display = "block";
+          el.textContent = "ERROR: " + (event.message || event.error || "unknown error");
+        }
       });
       window.addEventListener("unhandledrejection", (event) => {
         const el = document.getElementById("status");
-        if (el) el.textContent = "ERROR: " + (event.reason?.message || event.reason || "load failed");
+        if (el) {
+          el.style.display = "block";
+          el.textContent = "ERROR: " + (event.reason?.message || event.reason || "load failed");
+        }
       });
       document.addEventListener("DOMContentLoaded", () => {
         const el = document.getElementById("status");
@@ -22,14 +124,15 @@
           if (el) el.textContent = "WebGL2 tidak tersedia — enable hardware acceleration atau pakai Chrome/Firefox terbaru.";
         }
         window.addEventListener("TrunkApplicationStarted", () => {
-          if (el) el.style.opacity = "0.45";
+          if (el) el.style.display = "none";
         });
+        document.getElementById("bevy")?.addEventListener("contextmenu", (event) => event.preventDefault());
       });
     </script>
     <style>
-      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #101622; }
-      canvas { display: block; width: 100%; height: 100%; }
-      #status { position: fixed; left: 8px; bottom: 8px; color: #d8e0ee; font: 12px monospace; opacity: .8; white-space: pre-wrap; }
+      html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0a0f1c; overscroll-behavior: none; }
+      #bevy { position: fixed; inset: 0; display: block; width: 100vw; height: 100vh; outline: none; }
+      #status { position: fixed; left: 8px; bottom: 8px; color: #d8e0ee; font: 12px monospace; opacity: .8; white-space: pre-wrap; pointer-events: none; }
     </style>
   </head>
   <body>

@@ -20,7 +20,7 @@ Structure follows Arctis Game Architecture (`ranaufalmuha/arctis-skills@16ac02d`
 
 ## Status
 
-Offline preview is playable in native and browser builds (`P0-01..P0-05`, `P2-01..P2-10`): deterministic 100 × 60 two-layer world, fixed-point movement/collision, camera, inventory/hotbar, break/place and offline navigator. All items are local test fixtures; nothing connects to Solana yet.
+Offline preview is playable in native and browser builds (`P0-01..P0-05`, `P2-01..P2-10`): deterministic 100 × 60 two-layer world, fixed-point movement/collision, camera, inventory/hotbar, break/place and offline navigator. The web build fills the browser window, has a styled main menu and original procedurally generated background music plus break/place/jump/menu sound effects (WebAudio; native builds are silent). All items are local test fixtures; nothing connects to Solana yet.
 
 Smart-contract and MagicBlock ER work (`P0-06..P0-08`, `P1`, `P3+`) is intentionally untouched. Gates G0–G7 are **NOT RUN**. No token, economy, deployment or audit exists.
 

@@ -6,6 +6,7 @@ use game_protocol::{WORLD_HEIGHT, WORLD_WIDTH};
 
 use crate::features::world::WorldState;
 use crate::features::world::presentation::TILE_SIZE;
+use crate::shared::audio::play_sfx;
 
 const PIXELS_PER_UNIT: f32 = TILE_SIZE / FIXED_ONE as f32;
 
@@ -60,7 +61,11 @@ fn step_player(
         right: keys.pressed(KeyCode::KeyD) || keys.pressed(KeyCode::ArrowRight),
         jump: keys.pressed(KeyCode::Space) || keys.pressed(KeyCode::KeyW),
     };
+    let jumped = input.jump && player.state.grounded;
     player.state.step(world.world(), input);
+    if jumped {
+        play_sfx("jump");
+    }
 }
 
 fn avatar_screen_position(state: &PlayerState) -> Vec2 {
@@ -83,16 +88,28 @@ fn sync_avatar_transform(
     }
 }
 
+fn clamp_axis(pos: f32, half_view: f32, world_size: f32) -> f32 {
+    if world_size <= half_view * 2.0 {
+        world_size * 0.5
+    } else {
+        pos.clamp(half_view, world_size - half_view)
+    }
+}
+
 fn follow_camera(
     player: Res<PlayerView>,
+    windows: Query<&Window>,
     mut cameras: Query<&mut Transform, (With<Camera2d>, Without<PlayerAvatar>)>,
 ) {
+    let Ok(window) = windows.single() else {
+        return;
+    };
     let pos = avatar_screen_position(&player.state);
-    let half_view = Vec2::new(640.0, 360.0);
+    let half_view = Vec2::new(window.width() * 0.5, window.height() * 0.5);
     let max_x = WORLD_WIDTH as f32 * TILE_SIZE;
     let max_y = WORLD_HEIGHT as f32 * TILE_SIZE;
-    let x = pos.x.clamp(half_view.x, max_x - half_view.x);
-    let y = pos.y.clamp(half_view.y, max_y - half_view.y);
+    let x = clamp_axis(pos.x, half_view.x, max_x);
+    let y = clamp_axis(pos.y, half_view.y, max_y);
     for mut transform in &mut cameras {
         transform.translation.x = x;
         transform.translation.y = y;

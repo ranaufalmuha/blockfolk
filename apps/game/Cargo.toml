@@ -8,3 +8,7 @@ license.workspace = true
 bevy.workspace = true
 game-core.workspace = true
 game-protocol.workspace = true
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+wasm-bindgen = "=0.2.130"
+js-sys = "=0.3.107"
