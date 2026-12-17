@@ -11,6 +11,12 @@ fn required_assets_exist() {
         "audio/features/world/place.wav",
         "audio/features/player/jump.wav",
         "textures/features/inventory/dirt_seed.png",
+        "textures/shared/ui_backdrop.png",
+        "textures/shared/ui_button_green.png",
+        "textures/shared/ui_button_blue.png",
+        "textures/shared/ui_button_gold.png",
+        "textures/shared/ui_panel_wood.png",
+        "textures/shared/ui_input_dark.png",
     ];
     let dynamic: Vec<String> = (0..16)
         .map(|i| format!("textures/features/world/dirt_mask_{i}.png"))

@@ -48,6 +48,9 @@ struct HotbarRoot;
 #[derive(Component)]
 struct HotbarSlotLabel(usize);
 
+#[derive(Component)]
+struct HotbarSlot(usize);
+
 pub struct InventoryPlugin;
 
 impl Plugin for InventoryPlugin {
@@ -97,14 +100,24 @@ fn spawn_hotbar(mut commands: Commands) {
                 for slot in 0..INVENTORY_SLOTS {
                     parent
                         .spawn((
+                            HotbarSlot(slot),
                             Node {
-                                width: Val::Px(72.0),
-                                height: Val::Px(48.0),
+                                width: Val::Px(76.0),
+                                height: Val::Px(50.0),
                                 justify_content: JustifyContent::Center,
                                 align_items: AlignItems::Center,
+                                border: UiRect::all(Val::Px(2.0)),
                                 ..default()
                             },
-                            BackgroundColor(Color::srgba(0.08, 0.1, 0.16, 0.8)),
+                            BackgroundColor(Color::srgba(0.18, 0.1, 0.05, 0.9)),
+                            BorderColor::all(Color::srgb(0.32, 0.18, 0.09)),
+                            BoxShadow::new(
+                                Color::srgba(0.02, 0.01, 0.0, 0.6),
+                                Val::Px(2.0),
+                                Val::Px(2.0),
+                                Val::Px(0.0),
+                                Val::Px(0.0),
+                            ),
                         ))
                         .with_children(|cell| {
                             cell.spawn((
@@ -113,7 +126,11 @@ fn spawn_hotbar(mut commands: Commands) {
                                     font_size: FontSize::Px(12.0),
                                     ..default()
                                 },
-                                TextColor(Color::WHITE),
+                                TextColor(Color::srgb(1.0, 0.97, 0.86)),
+                                TextShadow {
+                                    offset: Vec2::new(0.0, 1.0),
+                                    color: Color::srgba(0.06, 0.04, 0.02, 0.7),
+                                },
                                 HotbarSlotLabel(slot),
                             ));
                         });
@@ -144,6 +161,7 @@ fn select_hotbar(keys: Res<ButtonInput<KeyCode>>, mut inventory: ResMut<Inventor
 fn update_hotbar_labels(
     inventory: Res<InventoryState>,
     mut labels: Query<(&HotbarSlotLabel, &mut Text)>,
+    mut slots: Query<(&HotbarSlot, &mut BackgroundColor, &mut BorderColor)>,
 ) {
     let selected = inventory.selected_slot();
     for (label, mut text) in &mut labels {
@@ -155,5 +173,14 @@ fn update_hotbar_labels(
             stack.quantity.min(MAX_STACK_QUANTITY)
         };
         text.0 = format!("{marker}{} {}", item_label(stack.item), quantity);
+    }
+    for (slot, mut bg, mut border) in &mut slots {
+        if slot.0 == selected {
+            *bg = BackgroundColor(Color::srgb(0.42, 0.27, 0.11));
+            *border = BorderColor::all(Color::srgb(1.0, 0.84, 0.32));
+        } else {
+            *bg = BackgroundColor(Color::srgba(0.18, 0.1, 0.05, 0.9));
+            *border = BorderColor::all(Color::srgb(0.32, 0.18, 0.09));
+        }
     }
 }

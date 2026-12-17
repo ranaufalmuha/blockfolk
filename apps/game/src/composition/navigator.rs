@@ -13,12 +13,18 @@ use crate::shared::audio::play_sfx;
 
 pub const PREVIEW_GENERATION: u64 = 1;
 
-const ACCENT: Color = Color::srgb(0.98, 0.78, 0.32);
-const TEXT_MAIN: Color = Color::srgb(0.94, 0.96, 1.0);
-const TEXT_MUTED: Color = Color::srgb(0.6, 0.68, 0.82);
-const CARD_BG: Color = Color::srgba(0.08, 0.12, 0.21, 0.94);
-const CARD_BORDER: Color = Color::srgb(0.24, 0.33, 0.52);
-const SECONDARY_BG: Color = Color::srgba(0.16, 0.2, 0.32, 0.7);
+const UI_BACKDROP: &str = "textures/shared/ui_backdrop.png";
+const UI_BUTTON_GREEN: &str = "textures/shared/ui_button_green.png";
+const UI_BUTTON_BLUE: &str = "textures/shared/ui_button_blue.png";
+const UI_BUTTON_GOLD: &str = "textures/shared/ui_button_gold.png";
+const UI_PANEL_WOOD: &str = "textures/shared/ui_panel_wood.png";
+const UI_INPUT_DARK: &str = "textures/shared/ui_input_dark.png";
+
+const ACCENT: Color = Color::srgb(1.0, 0.87, 0.38);
+const TEXT_MAIN: Color = Color::srgb(1.0, 0.97, 0.86);
+const TEXT_MUTED: Color = Color::srgb(0.96, 0.86, 0.66);
+const TEXT_DARK: Color = Color::srgb(0.17, 0.09, 0.04);
+const SHADOW: Color = Color::srgba(0.06, 0.04, 0.02, 0.7);
 
 #[derive(States, Default, Debug, Clone, PartialEq, Eq, Hash)]
 pub enum AppState {
@@ -74,6 +80,23 @@ enum MenuButton {
     ClosePanel,
 }
 
+#[derive(Clone, Copy)]
+enum ButtonKind {
+    Green,
+    Blue,
+    Gold,
+}
+
+impl ButtonKind {
+    fn texture(self) -> &'static str {
+        match self {
+            ButtonKind::Green => UI_BUTTON_GREEN,
+            ButtonKind::Blue => UI_BUTTON_BLUE,
+            ButtonKind::Gold => UI_BUTTON_GOLD,
+        }
+    }
+}
+
 #[derive(Component)]
 struct OfflineHud;
 
@@ -113,43 +136,83 @@ fn text_style(size: f32, color: Color) -> (TextFont, TextColor) {
     )
 }
 
-fn screen_gradient() -> BackgroundGradient {
-    BackgroundGradient::from(LinearGradient::to_bottom(vec![
-        ColorStop::auto(Color::srgb(0.04, 0.07, 0.14)),
-        ColorStop::auto(Color::srgb(0.08, 0.12, 0.22)),
-        ColorStop::auto(Color::srgb(0.05, 0.07, 0.13)),
-    ]))
-}
-
-fn button_style(primary: bool, width: Val) -> (Node, BackgroundColor, BorderColor) {
-    let (bg, border) = if primary {
-        (ACCENT, ACCENT)
-    } else {
-        (SECONDARY_BG, CARD_BORDER)
-    };
+fn scene_text(
+    text: &'static str,
+    size: f32,
+    color: Color,
+) -> (Text, TextFont, TextColor, TextShadow) {
+    let (font, text_color) = text_style(size, color);
     (
-        Node {
-            width,
-            padding: UiRect::axes(Val::Px(20.0), Val::Px(15.0)),
-            justify_content: JustifyContent::Center,
-            align_items: AlignItems::Center,
-            border: UiRect::all(Val::Px(1.0)),
-            border_radius: BorderRadius::all(Val::Px(12.0)),
-            ..default()
+        Text::new(text),
+        font,
+        text_color,
+        TextShadow {
+            offset: Vec2::new(0.0, 2.0),
+            color: SHADOW,
         },
-        BackgroundColor(bg),
-        BorderColor::all(border),
     )
 }
 
-fn button_label(primary: bool, text: &'static str, size: f32) -> (Text, TextFont, TextColor) {
-    let color = if primary {
-        Color::srgb(0.06, 0.08, 0.14)
-    } else {
-        TEXT_MAIN
+fn sliced(assets: &AssetServer, path: &'static str, border: f32) -> ImageNode {
+    ImageNode {
+        image: assets.load(path),
+        image_mode: NodeImageMode::Sliced(TextureSlicer {
+            border: BorderRect::all(border),
+            center_scale_mode: SliceScaleMode::Stretch,
+            sides_scale_mode: SliceScaleMode::Stretch,
+            max_corner_scale: 1.0,
+        }),
+        ..default()
+    }
+}
+
+fn backdrop(assets: &AssetServer) -> ImageNode {
+    ImageNode {
+        image: assets.load(UI_BACKDROP),
+        image_mode: NodeImageMode::Stretch,
+        ..default()
+    }
+}
+
+fn button_style(
+    assets: &AssetServer,
+    kind: ButtonKind,
+    width: Val,
+    flex_grow: f32,
+    height: f32,
+) -> (Node, ImageNode) {
+    (
+        Node {
+            width,
+            height: Val::Px(height),
+            flex_grow,
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            ..default()
+        },
+        sliced(assets, kind.texture(), 8.0),
+    )
+}
+
+fn button_label(
+    kind: ButtonKind,
+    text: &'static str,
+    size: f32,
+) -> (Text, TextFont, TextColor, TextShadow) {
+    let (color, shadow) = match kind {
+        ButtonKind::Gold => (TEXT_DARK, Color::NONE),
+        _ => (TEXT_MAIN, Color::srgba(0.05, 0.08, 0.03, 0.8)),
     };
     let (font, text_color) = text_style(size, color);
-    (Text::new(text), font, text_color)
+    (
+        Text::new(text),
+        font,
+        text_color,
+        TextShadow {
+            offset: Vec2::new(0.0, 2.0),
+            color: shadow,
+        },
+    )
 }
 
 fn panel_text(panel: MenuPanel) -> (&'static str, &'static str) {
@@ -166,7 +229,7 @@ fn panel_text(panel: MenuPanel) -> (&'static str, &'static str) {
     }
 }
 
-fn spawn_menu(mut commands: Commands) {
+fn spawn_menu(mut commands: Commands, assets: Res<AssetServer>) {
     commands
         .spawn((
             MenuRoot,
@@ -179,14 +242,15 @@ fn spawn_menu(mut commands: Commands) {
                 align_items: AlignItems::Center,
                 ..default()
             },
-            screen_gradient(),
+            backdrop(&assets),
+            BackgroundColor(Color::srgb(0.34, 0.72, 0.96)),
             GlobalZIndex(10),
         ))
         .with_children(|root| {
             root.spawn(Node {
                 position_type: PositionType::Absolute,
-                top: Val::Px(22.0),
-                right: Val::Px(26.0),
+                top: Val::Px(20.0),
+                right: Val::Px(24.0),
                 ..default()
             })
             .with_children(|slot| {
@@ -194,21 +258,19 @@ fn spawn_menu(mut commands: Commands) {
                     Button,
                     MenuButton::Login,
                     Node {
-                        padding: UiRect::axes(Val::Px(22.0), Val::Px(9.0)),
+                        width: Val::Px(92.0),
+                        height: Val::Px(36.0),
                         justify_content: JustifyContent::Center,
                         align_items: AlignItems::Center,
-                        border: UiRect::all(Val::Px(1.0)),
-                        border_radius: BorderRadius::all(Val::Px(20.0)),
                         ..default()
                     },
-                    BackgroundColor(SECONDARY_BG),
-                    BorderColor::all(CARD_BORDER),
+                    sliced(&assets, UI_BUTTON_GOLD, 8.0),
                 ))
-                .with_child(button_label(false, "LOGIN", 14.0));
+                .with_child(button_label(ButtonKind::Gold, "LOGIN", 14.0));
             });
 
             root.spawn(Node {
-                width: Val::Px(430.0),
+                width: Val::Px(400.0),
                 max_width: Val::Percent(90.0),
                 flex_direction: FlexDirection::Column,
                 align_items: AlignItems::Center,
@@ -216,57 +278,56 @@ fn spawn_menu(mut commands: Commands) {
                 ..default()
             })
             .with_children(|center| {
-                center.spawn((
-                    Text::new("OFFLINE PREVIEW  |  LOCAL ONLY"),
-                    text_style(12.0, ACCENT),
-                ));
+                center.spawn(scene_text("OFFLINE PREVIEW  |  LOCAL ONLY", 12.0, ACCENT));
                 center.spawn((
                     Text::new("BLOCKFOLK"),
-                    text_style(76.0, TEXT_MAIN),
+                    text_style(84.0, ACCENT),
                     TextShadow {
-                        offset: Vec2::new(0.0, 4.0),
-                        color: Color::srgba(0.0, 0.0, 0.0, 0.55),
+                        offset: Vec2::new(0.0, 6.0),
+                        color: Color::srgba(0.22, 0.11, 0.03, 0.85),
                     },
                 ));
-                center.spawn((
-                    Text::new("Build. Farm. Trade. Own your world."),
-                    text_style(17.0, TEXT_MUTED),
+                center.spawn(scene_text(
+                    "Build. Farm. Trade. Own your world.",
+                    18.0,
+                    TEXT_MAIN,
                 ));
                 center.spawn((
                     Node {
                         width: Val::Px(280.0),
-                        height: Val::Px(1.0),
+                        height: Val::Px(2.0),
                         margin: UiRect::vertical(Val::Px(8.0)),
                         ..default()
                     },
-                    BackgroundColor(Color::srgba(0.4, 0.5, 0.7, 0.28)),
+                    BackgroundColor(Color::srgba(1.0, 0.94, 0.72, 0.55)),
                 ));
 
                 center
                     .spawn((
                         Button,
                         MenuButton::PlayOnline,
-                        button_style(true, Val::Percent(100.0)),
+                        button_style(&assets, ButtonKind::Green, Val::Percent(100.0), 0.0, 54.0),
                     ))
-                    .with_child(button_label(true, "PLAY ONLINE", 20.0));
+                    .with_child(button_label(ButtonKind::Green, "PLAY ONLINE", 21.0));
                 center
                     .spawn((
                         Button,
                         MenuButton::Options,
-                        button_style(false, Val::Percent(100.0)),
+                        button_style(&assets, ButtonKind::Blue, Val::Percent(100.0), 0.0, 54.0),
                     ))
-                    .with_child(button_label(false, "OPTIONS", 18.0));
+                    .with_child(button_label(ButtonKind::Blue, "OPTIONS", 19.0));
                 center
                     .spawn((
                         Button,
                         MenuButton::About,
-                        button_style(false, Val::Percent(100.0)),
+                        button_style(&assets, ButtonKind::Blue, Val::Percent(100.0), 0.0, 54.0),
                     ))
-                    .with_child(button_label(false, "ABOUT", 18.0));
+                    .with_child(button_label(ButtonKind::Blue, "ABOUT", 19.0));
 
-                center.spawn((
-                    Text::new("Local test items only  |  Not connected to Solana"),
-                    text_style(11.0, Color::srgba(0.6, 0.68, 0.82, 0.7)),
+                center.spawn(scene_text(
+                    "Local test items only  |  Not connected to Solana",
+                    11.0,
+                    TEXT_MUTED,
                 ));
             });
 
@@ -281,35 +342,57 @@ fn spawn_menu(mut commands: Commands) {
                     align_items: AlignItems::Center,
                     ..default()
                 },
-                BackgroundColor(Color::srgba(0.02, 0.03, 0.06, 0.65)),
+                BackgroundColor(Color::srgba(0.05, 0.04, 0.03, 0.62)),
                 GlobalZIndex(20),
             ))
             .with_children(|overlay| {
                 overlay
                     .spawn((
                         Node {
-                            width: Val::Px(520.0),
+                            width: Val::Px(560.0),
                             max_width: Val::Percent(90.0),
-                            flex_direction: FlexDirection::Column,
-                            align_items: AlignItems::FlexStart,
-                            row_gap: Val::Px(16.0),
-                            padding: UiRect::axes(Val::Px(34.0), Val::Px(28.0)),
-                            border: UiRect::all(Val::Px(1.0)),
-                            border_radius: BorderRadius::all(Val::Px(18.0)),
                             ..default()
                         },
-                        BackgroundColor(CARD_BG),
-                        BorderColor::all(CARD_BORDER),
+                        sliced(&assets, UI_PANEL_WOOD, 10.0),
                     ))
-                    .with_children(|card| {
-                        card.spawn((Text::new(""), text_style(32.0, ACCENT), PanelTitle));
-                        card.spawn((Text::new(""), text_style(14.0, TEXT_MAIN), PanelBody));
-                        card.spawn((
-                            Button,
-                            MenuButton::ClosePanel,
-                            button_style(false, Val::Px(140.0)),
-                        ))
-                        .with_child(button_label(false, "CLOSE", 15.0));
+                    .with_children(|outer| {
+                        outer
+                            .spawn(Node {
+                                width: Val::Percent(100.0),
+                                flex_direction: FlexDirection::Column,
+                                align_items: AlignItems::FlexStart,
+                                row_gap: Val::Px(16.0),
+                                padding: UiRect::axes(Val::Px(36.0), Val::Px(30.0)),
+                                ..default()
+                            })
+                            .with_children(|card| {
+                                card.spawn((
+                                    Text::new(""),
+                                    text_style(32.0, ACCENT),
+                                    PanelTitle,
+                                    TextShadow {
+                                        offset: Vec2::new(0.0, 2.0),
+                                        color: Color::srgba(0.1, 0.05, 0.02, 0.7),
+                                    },
+                                ));
+                                card.spawn((Text::new(""), text_style(14.0, TEXT_MAIN), PanelBody));
+                                card.spawn((
+                                    Button,
+                                    MenuButton::ClosePanel,
+                                    button_style(
+                                        &assets,
+                                        ButtonKind::Blue,
+                                        Val::Px(140.0),
+                                        0.0,
+                                        46.0,
+                                    ),
+                                ))
+                                .with_child(button_label(
+                                    ButtonKind::Blue,
+                                    "CLOSE",
+                                    15.0,
+                                ));
+                            });
                     });
             });
         });
@@ -365,7 +448,7 @@ fn sync_info_panel(
     }
 }
 
-fn spawn_search(mut commands: Commands, name: Res<PreviewWorldName>) {
+fn spawn_search(mut commands: Commands, name: Res<PreviewWorldName>, assets: Res<AssetServer>) {
     commands
         .spawn((
             SearchRoot,
@@ -378,110 +461,98 @@ fn spawn_search(mut commands: Commands, name: Res<PreviewWorldName>) {
                 align_items: AlignItems::Center,
                 ..default()
             },
-            screen_gradient(),
+            backdrop(&assets),
+            BackgroundColor(Color::srgb(0.34, 0.72, 0.96)),
             GlobalZIndex(10),
         ))
         .with_children(|root| {
             root.spawn((
                 Node {
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Stretch,
-                    row_gap: Val::Px(14.0),
-                    padding: UiRect::axes(Val::Px(38.0), Val::Px(34.0)),
-                    width: Val::Px(640.0),
+                    width: Val::Px(660.0),
                     max_width: Val::Percent(92.0),
-                    border: UiRect::all(Val::Px(1.0)),
-                    border_radius: BorderRadius::all(Val::Px(22.0)),
                     ..default()
                 },
-                BackgroundColor(CARD_BG),
-                BorderColor::all(CARD_BORDER),
-                BoxShadow::new(
-                    Color::srgba(0.0, 0.0, 0.0, 0.45),
-                    Val::Px(0.0),
-                    Val::Px(16.0),
-                    Val::Px(0.0),
-                    Val::Px(48.0),
-                ),
+                sliced(&assets, UI_PANEL_WOOD, 10.0),
             ))
-            .with_children(|card| {
-                card.spawn((Text::new("SEARCH WORLD"), text_style(42.0, TEXT_MAIN)));
-                card.spawn((
-                    Text::new("Find a world by name"),
-                    text_style(15.0, TEXT_MUTED),
-                ));
-                card.spawn((
-                    Node {
+            .with_children(|outer| {
+                outer
+                    .spawn(Node {
                         width: Val::Percent(100.0),
-                        height: Val::Px(1.0),
-                        margin: UiRect::vertical(Val::Px(4.0)),
+                        flex_direction: FlexDirection::Column,
+                        align_items: AlignItems::Stretch,
+                        row_gap: Val::Px(14.0),
+                        padding: UiRect::axes(Val::Px(36.0), Val::Px(30.0)),
                         ..default()
-                    },
-                    BackgroundColor(Color::srgba(0.4, 0.5, 0.7, 0.25)),
-                ));
-                card.spawn((Text::new("WORLD NAME"), text_style(12.0, TEXT_MUTED)));
-                card.spawn((
-                    Node {
-                        width: Val::Percent(100.0),
-                        padding: UiRect::axes(Val::Px(18.0), Val::Px(14.0)),
-                        justify_content: JustifyContent::Center,
-                        align_items: AlignItems::Center,
-                        border: UiRect::all(Val::Px(1.0)),
-                        border_radius: BorderRadius::all(Val::Px(12.0)),
-                        ..default()
-                    },
-                    BackgroundColor(Color::srgba(0.03, 0.05, 0.1, 0.8)),
-                    BorderColor::all(Color::srgb(0.35, 0.46, 0.68)),
-                ))
-                .with_child((
-                    Text::new(menu_name(&name.0)),
-                    text_style(26.0, ACCENT),
-                    MenuText,
-                ));
-                card.spawn((
-                    Text::new("Type A-Z / 0-9 to search  |  Backspace to delete"),
-                    text_style(12.0, TEXT_MUTED),
-                ));
+                    })
+                    .with_children(|card| {
+                        card.spawn(scene_text("SEARCH WORLD", 44.0, ACCENT));
+                        card.spawn(scene_text("Find a world by name", 15.0, TEXT_MAIN));
+                        card.spawn((
+                            Node {
+                                width: Val::Percent(100.0),
+                                height: Val::Px(2.0),
+                                margin: UiRect::vertical(Val::Px(4.0)),
+                                ..default()
+                            },
+                            BackgroundColor(Color::srgba(0.24, 0.13, 0.05, 0.55)),
+                        ));
+                        card.spawn(scene_text("WORLD NAME", 12.0, TEXT_MUTED));
+                        card.spawn((
+                            Node {
+                                width: Val::Percent(100.0),
+                                height: Val::Px(58.0),
+                                justify_content: JustifyContent::Center,
+                                align_items: AlignItems::Center,
+                                ..default()
+                            },
+                            sliced(&assets, UI_INPUT_DARK, 8.0),
+                        ))
+                        .with_child((
+                            Text::new(menu_name(&name.0)),
+                            text_style(26.0, ACCENT),
+                            MenuText,
+                        ));
+                        card.spawn(scene_text(
+                            "Type A-Z / 0-9 to search  |  Backspace to delete",
+                            12.0,
+                            TEXT_MUTED,
+                        ));
 
-                card.spawn(Node {
-                    width: Val::Percent(100.0),
-                    column_gap: Val::Px(12.0),
-                    margin: UiRect::top(Val::Px(6.0)),
-                    ..default()
-                })
-                .with_children(|row| {
-                    row.spawn((
-                        Button,
-                        MenuButton::Enter,
-                        Node {
-                            flex_grow: 1.0,
-                            padding: UiRect::axes(Val::Px(20.0), Val::Px(15.0)),
-                            justify_content: JustifyContent::Center,
-                            align_items: AlignItems::Center,
-                            border: UiRect::all(Val::Px(1.0)),
-                            border_radius: BorderRadius::all(Val::Px(12.0)),
+                        card.spawn(Node {
+                            width: Val::Percent(100.0),
+                            column_gap: Val::Px(12.0),
+                            margin: UiRect::top(Val::Px(6.0)),
                             ..default()
-                        },
-                        BackgroundColor(ACCENT),
-                        BorderColor::all(ACCENT),
-                    ))
-                    .with_child(button_label(
-                        true,
-                        "ENTER WORLD  >  Enter",
-                        17.0,
-                    ));
-                    row.spawn((
-                        Button,
-                        MenuButton::Back,
-                        button_style(false, Val::Px(160.0)),
-                    ))
-                    .with_child(button_label(false, "BACK  |  Esc", 16.0));
-                });
+                        })
+                        .with_children(|row| {
+                            row.spawn((
+                                Button,
+                                MenuButton::Enter,
+                                button_style(&assets, ButtonKind::Green, Val::Auto, 1.0, 54.0),
+                            ))
+                            .with_child(button_label(
+                                ButtonKind::Green,
+                                "ENTER WORLD  >  Enter",
+                                17.0,
+                            ));
+                            row.spawn((
+                                Button,
+                                MenuButton::Back,
+                                button_style(&assets, ButtonKind::Blue, Val::Px(160.0), 0.0, 54.0),
+                            ))
+                            .with_child(button_label(
+                                ButtonKind::Blue,
+                                "BACK  |  Esc",
+                                16.0,
+                            ));
+                        });
 
-                card.spawn((
-                    Text::new("Local preview only  |  Not connected to Solana"),
-                    text_style(11.0, Color::srgba(0.6, 0.68, 0.82, 0.7)),
-                ));
+                        card.spawn(scene_text(
+                            "Local preview only  |  Not connected to Solana",
+                            11.0,
+                            TEXT_MUTED,
+                        ));
+                    });
             });
         });
 }
@@ -607,12 +678,20 @@ fn enter_world(
             Node {
                 position_type: PositionType::Absolute,
                 top: Val::Px(12.0),
-                left: Val::Px(16.0),
+                left: Val::Px(14.0),
                 padding: UiRect::axes(Val::Px(12.0), Val::Px(7.0)),
-                border_radius: BorderRadius::all(Val::Px(8.0)),
+                border: UiRect::all(Val::Px(2.0)),
                 ..default()
             },
-            BackgroundColor(Color::srgba(0.05, 0.08, 0.15, 0.78)),
+            BackgroundColor(Color::srgba(0.18, 0.1, 0.05, 0.88)),
+            BorderColor::all(Color::srgb(0.82, 0.62, 0.32)),
+            BoxShadow::new(
+                Color::srgba(0.02, 0.01, 0.0, 0.6),
+                Val::Px(2.0),
+                Val::Px(2.0),
+                Val::Px(0.0),
+                Val::Px(0.0),
+            ),
         ))
         .with_child((
             Text::new(format!(
@@ -620,6 +699,10 @@ fn enter_world(
                 name.0
             )),
             text_style(13.0, TEXT_MAIN),
+            TextShadow {
+                offset: Vec2::new(0.0, 1.0),
+                color: SHADOW,
+            },
         ));
 }
 
