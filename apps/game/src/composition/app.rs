@@ -25,6 +25,12 @@ pub fn run() {
                     }),
                     ..default()
                 })
+                // Trunk serve answers missing `*.meta` with HTTP 200 index.html fallback;
+                // Bevy would fail to parse it and skip the real image asset.
+                .set(AssetPlugin {
+                    meta_check: AssetMetaCheck::Never,
+                    ..default()
+                })
                 .set(
                     ImagePlugin::default().with_default_sampler(ImageSamplerDescriptor::nearest()),
                 ),

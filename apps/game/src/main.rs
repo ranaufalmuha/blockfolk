@@ -20,15 +20,16 @@ fn run_web() -> ExitCode {
     let address = std::env::var("HOST").unwrap_or_else(|_| "0.0.0.0".into());
     let port = std::env::var("PORT").unwrap_or_else(|_| "8080".into());
     let serve = Command::new("trunk")
+        .args(["serve", "--address", &address, "--port", &port])
         .args([
-            "serve",
-            "--address",
-            &address,
-            "--port",
-            &port,
             "--watch",
-            ".",
+            "apps/game",
+            "--watch",
+            "crates",
+            "--watch",
+            "web",
         ])
+        .args(["--watch", "Cargo.toml", "--watch", "Trunk.toml"])
         .current_dir(root)
         .status();
     match serve {
