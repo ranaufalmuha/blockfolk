@@ -36,10 +36,10 @@ cargo test --workspace
 cargo run -p blockfolk-game
 cargo check -p blockfolk-game --target wasm32-unknown-unknown
 trunk build
-cargo run -- --web                # build web then serve on 0.0.0.0:8080
-PORT=9000 cargo run -- --web      # custom port
-cargo web                         # alias for `cargo run -- --web`
-./scripts/serve-web.sh            # serve existing dist on 0.0.0.0:8080
+cargo web                         # trunk serve with watch + auto-reload on 0.0.0.0:8080
+PORT=9000 cargo web               # custom port
+cargo run -- --web                # same as cargo web
+./scripts/serve-web.sh            # serve existing dist without watch
 PORT=9000 ./scripts/serve-web.sh # custom port
 cargo build-sbf --manifest-path programs/game/Cargo.toml
 ```

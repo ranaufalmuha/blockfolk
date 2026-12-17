@@ -17,33 +17,28 @@ fn run_web() -> ExitCode {
         .ancestors()
         .nth(2)
         .unwrap_or(Path::new("."));
-    let build = Command::new("trunk")
-        .arg("build")
+    let address = std::env::var("HOST").unwrap_or_else(|_| "0.0.0.0".into());
+    let port = std::env::var("PORT").unwrap_or_else(|_| "8080".into());
+    let serve = Command::new("trunk")
+        .args([
+            "serve",
+            "--address",
+            &address,
+            "--port",
+            &port,
+            "--watch",
+            ".",
+        ])
         .current_dir(root)
         .status();
-    match build {
-        Ok(status) if status.success() => {}
-        Ok(status) => {
-            eprintln!("trunk build failed with status {status}");
-            return ExitCode::FAILURE;
-        }
-        Err(err) => {
-            eprintln!("failed to run trunk build: {err}");
-            return ExitCode::FAILURE;
-        }
-    }
-    match Command::new("bash")
-        .arg("scripts/serve-web.sh")
-        .current_dir(root)
-        .status()
-    {
+    match serve {
         Ok(status) if status.success() => ExitCode::SUCCESS,
         Ok(status) => {
-            eprintln!("web server exited with status {status}");
+            eprintln!("trunk serve failed with status {status}");
             ExitCode::FAILURE
         }
         Err(err) => {
-            eprintln!("failed to start web server: {err}");
+            eprintln!("failed to run trunk serve: {err}");
             ExitCode::FAILURE
         }
     }
