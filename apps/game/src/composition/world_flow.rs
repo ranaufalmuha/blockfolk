@@ -1,13 +1,18 @@
 use bevy::prelude::*;
 use game_core::{
-    PLAYER_METADATA, PLAYER_REACH_DOWN, PLAYER_REACH_SIDE, PLAYER_REACH_UP, PlayerState,
-    TileBounds, is_protected,
+    FIXED_ONE, HitResult, PLAYER_HEIGHT, PLAYER_METADATA, PLAYER_REACH_DOWN, PLAYER_REACH_SIDE,
+    PLAYER_REACH_UP, PLAYER_WIDTH, PlayerState, TileBounds, is_protected,
 };
-use game_protocol::{LAYER_FOREGROUND, WORLD_HEIGHT, WORLD_WIDTH};
+use game_protocol::{
+    ITEM_DIRT, ITEM_DIRT_SEED, ITEM_LAVA, ITEM_ROCK, LAYER_FOREGROUND, WORLD_HEIGHT, WORLD_WIDTH,
+};
 
-use crate::features::inventory::InventoryState;
+use crate::features::inventory::{DIRT_SEED_TEXTURE, InventoryState};
 use crate::features::player::PlayerView;
-use crate::features::world::{TILE_SIZE, WorldState};
+use crate::features::world::{
+    DIRT_DROP_TEXTURE, LAVA_DROP_TEXTURE, ROCK_DROP_TEXTURE, TILE_SIZE, WorldState,
+    tile_world_position,
+};
 use crate::shared::audio::play_sfx;
 
 const REACH_CELL_COUNT: usize =
@@ -19,6 +24,10 @@ const HOVER_COLOR: Color = Color::srgba(1.0, 0.98, 0.92, 0.9);
 const HOVER_PROTECTED_COLOR: Color = Color::srgba(1.0, 0.4, 0.35, 0.85);
 const HOVER_FILL_COLOR: Color = Color::srgba(1.0, 0.98, 0.92, 0.05);
 const HOVER_PROTECTED_FILL_COLOR: Color = Color::srgba(1.0, 0.4, 0.35, 0.03);
+const DROP_SIZE: f32 = 16.0;
+const DROP_PICKUP_DELAY: f32 = 0.35;
+const DROP_PICKUP_PAD: f32 = 8.0;
+const PIXELS_PER_UNIT: f32 = TILE_SIZE / FIXED_ONE as f32;
 
 #[derive(Component)]
 pub(super) struct ReachCell(u8);
@@ -28,6 +37,51 @@ pub(super) struct HoverEdge(u8);
 
 #[derive(Component)]
 pub(super) struct HoverFill;
+
+#[derive(Component)]
+pub(super) struct GroundDrop {
+    item: u16,
+    quantity: u16,
+    age: f32,
+    epoch: u64,
+}
+
+fn drop_texture(item: u16) -> Option<&'static str> {
+    match item {
+        ITEM_DIRT => Some(DIRT_DROP_TEXTURE),
+        ITEM_ROCK => Some(ROCK_DROP_TEXTURE),
+        ITEM_LAVA => Some(LAVA_DROP_TEXTURE),
+        ITEM_DIRT_SEED => Some(DIRT_SEED_TEXTURE),
+        _ => None,
+    }
+}
+
+fn spawn_drop(
+    commands: &mut Commands,
+    assets: &AssetServer,
+    position: Vec2,
+    item: u16,
+    quantity: u16,
+    epoch: u64,
+) {
+    let Some(texture) = drop_texture(item) else {
+        return;
+    };
+    commands.spawn((
+        GroundDrop {
+            item,
+            quantity,
+            age: 0.0,
+            epoch,
+        },
+        Sprite {
+            image: assets.load(texture),
+            custom_size: Some(Vec2::splat(DROP_SIZE)),
+            ..default()
+        },
+        Transform::from_xyz(position.x, position.y, 1.5),
+    ));
+}
 
 fn cursor_tile(
     windows: &Query<&Window>,
@@ -96,7 +150,15 @@ pub(super) fn spawn_hover_edges(mut commands: Commands) {
 
 pub(super) fn despawn_hover_edges(
     mut commands: Commands,
-    entities: Query<Entity, Or<(With<ReachCell>, With<HoverEdge>, With<HoverFill>)>>,
+    entities: Query<
+        Entity,
+        Or<(
+            With<ReachCell>,
+            With<HoverEdge>,
+            With<HoverFill>,
+            With<GroundDrop>,
+        )>,
+    >,
 ) {
     for entity in &entities {
         commands.entity(entity).despawn();
@@ -210,6 +272,8 @@ pub fn handle_block_actions(
     mut world: ResMut<WorldState>,
     mut inventory: ResMut<InventoryState>,
     player: Res<PlayerView>,
+    assets: Res<AssetServer>,
+    mut commands: Commands,
 ) {
     let break_click = mouse.just_pressed(MouseButton::Left);
     let place_click = mouse.just_pressed(MouseButton::Right);
@@ -220,17 +284,42 @@ pub fn handle_block_actions(
         return;
     };
     if break_click {
-        if world
-            .break_block_at(
-                inventory.inventory_mut(),
-                &player.state,
-                LAYER_FOREGROUND,
-                tx,
-                ty,
-            )
-            .is_ok()
-        {
-            play_sfx("break");
+        match world.hit_block_at(&player.state, LAYER_FOREGROUND, tx, ty) {
+            Ok(HitResult::Broken(drop)) => {
+                let center = tile_world_position(tx, ty);
+                let epoch = world.epoch();
+                if drop.seed_item.is_some() {
+                    spawn_drop(
+                        &mut commands,
+                        &assets,
+                        center + Vec2::new(-6.0, 0.0),
+                        drop.item,
+                        drop.quantity,
+                        epoch,
+                    );
+                } else {
+                    spawn_drop(
+                        &mut commands,
+                        &assets,
+                        center,
+                        drop.item,
+                        drop.quantity,
+                        epoch,
+                    );
+                }
+                if let Some(seed) = drop.seed_item {
+                    spawn_drop(
+                        &mut commands,
+                        &assets,
+                        center + Vec2::new(6.0, 0.0),
+                        seed,
+                        drop.seed_quantity,
+                        epoch,
+                    );
+                }
+                play_sfx("break");
+            }
+            Ok(HitResult::Progress { .. }) | Err(_) => {}
         }
     } else if world
         .place_block_at(
@@ -243,5 +332,46 @@ pub fn handle_block_actions(
         .is_ok()
     {
         play_sfx("place");
+    }
+}
+
+pub(super) fn update_ground_drops(
+    mut commands: Commands,
+    time: Res<Time>,
+    world: Res<WorldState>,
+    player: Res<PlayerView>,
+    mut inventory: ResMut<InventoryState>,
+    mut drops: Query<(Entity, &mut GroundDrop, &Transform)>,
+) {
+    let delta = time.delta_secs();
+    let player_left = player.state.x as f32 * PIXELS_PER_UNIT;
+    let player_right = (player.state.x + PLAYER_WIDTH) as f32 * PIXELS_PER_UNIT;
+    let player_top =
+        WORLD_HEIGHT as f32 * TILE_SIZE - (player.state.y + PLAYER_HEIGHT) as f32 * PIXELS_PER_UNIT;
+    let player_bottom = WORLD_HEIGHT as f32 * TILE_SIZE - player.state.y as f32 * PIXELS_PER_UNIT;
+
+    for (entity, mut drop, transform) in &mut drops {
+        if drop.epoch != world.epoch() {
+            commands.entity(entity).despawn();
+            continue;
+        }
+        drop.age += delta;
+        if drop.age < DROP_PICKUP_DELAY {
+            continue;
+        }
+        let pos = transform.translation.truncate();
+        let overlaps = pos.x >= player_left - DROP_PICKUP_PAD
+            && pos.x <= player_right + DROP_PICKUP_PAD
+            && pos.y >= player_top - DROP_PICKUP_PAD
+            && pos.y <= player_bottom + DROP_PICKUP_PAD;
+        if overlaps
+            && inventory
+                .inventory_mut()
+                .add(drop.item, drop.quantity)
+                .is_ok()
+        {
+            commands.entity(entity).despawn();
+            play_sfx("type");
+        }
     }
 }

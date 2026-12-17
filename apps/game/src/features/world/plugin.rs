@@ -1,7 +1,9 @@
 use bevy::prelude::*;
 
 use super::gameplay::WorldState;
-use super::presentation::{TileEntities, sync_tile_entities};
+use super::presentation::{
+    LavaAnimation, TileEntities, animate_lava, load_tile_textures, sync_tile_entities,
+};
 
 pub struct WorldPlugin;
 
@@ -10,9 +12,10 @@ impl Plugin for WorldPlugin {
         app.insert_resource(ClearColor(Color::srgb(0.06, 0.08, 0.12)))
             .insert_resource(WorldState::new("BLOCKFOLK", 1))
             .init_resource::<TileEntities>()
-            .add_systems(Startup, spawn_camera)
+            .init_resource::<LavaAnimation>()
+            .add_systems(Startup, (spawn_camera, load_tile_textures))
             .add_systems(FixedUpdate, tick_cooldown)
-            .add_systems(Update, sync_tile_entities);
+            .add_systems(Update, (sync_tile_entities, animate_lava));
     }
 }
 
@@ -30,8 +33,13 @@ mod tests {
 
     #[test]
     fn world_plugin_boots_in_minimal_app_with_two_layers() {
+        use bevy::asset::AssetApp;
+        use bevy::image::Image;
+
         let mut app = App::new();
-        app.add_plugins(MinimalPlugins).add_plugins(WorldPlugin);
+        app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+            .init_asset::<Image>()
+            .add_plugins(WorldPlugin);
         app.update();
         app.update();
         let mut sprites = app.world_mut().query::<(&Sprite, &Transform)>();

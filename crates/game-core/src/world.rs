@@ -135,7 +135,7 @@ fn mix64(mut value: u64) -> u64 {
     value ^ (value >> 31)
 }
 
-fn tile_hash(seed: &[u8; 32], x: u16, y: u16, salt: u64) -> u64 {
+pub(crate) fn tile_hash(seed: &[u8; 32], x: u16, y: u16, salt: u64) -> u64 {
     let words = seed
         .as_chunks::<8>()
         .0

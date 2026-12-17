@@ -2,7 +2,7 @@ use bevy::prelude::*;
 use bevy::text::FontSize;
 use game_core::{Inventory, InventoryError};
 use game_protocol::{
-    INVENTORY_SLOTS, ITEM_DIRT, ITEM_LAVA, ITEM_NONE, ITEM_ROCK, MAX_STACK_QUANTITY,
+    INVENTORY_SLOTS, ITEM_DIRT, ITEM_DIRT_SEED, ITEM_LAVA, ITEM_NONE, ITEM_ROCK, MAX_STACK_QUANTITY,
 };
 
 #[derive(Resource)]
@@ -63,6 +63,7 @@ fn item_label(item: u16) -> &'static str {
         ITEM_DIRT => "DIRT",
         ITEM_ROCK => "ROCK",
         ITEM_LAVA => "LAVA",
+        ITEM_DIRT_SEED => "SEED",
         ITEM_NONE => "---",
         _ => "?",
     }

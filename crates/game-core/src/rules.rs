@@ -1,9 +1,10 @@
 use game_protocol::{
     ITEM_NONE, LAYER_BACKGROUND, LAYER_FOREGROUND, TILE_AIR, WORLD_HEIGHT, WORLD_WIDTH,
-    item_for_tile, tile_for_item,
+    tile_for_item,
 };
 
-use crate::{Inventory, InventoryError, PLAYER_METADATA, PlayerState, World, is_protected};
+use crate::metadata::block_metadata;
+use crate::{Inventory, InventoryError, PlayerState, World, is_protected};
 
 pub const ACTION_COOLDOWN_TICKS: u32 = 15;
 
@@ -21,12 +22,26 @@ pub enum ActionError {
     Inventory(InventoryError),
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct BreakDrop {
+    pub item: u16,
+    pub quantity: u16,
+    pub seed_item: Option<u16>,
+    pub seed_quantity: u16,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HitResult {
+    Progress { hits: u16, hits_needed: u16 },
+    Broken(BreakDrop),
+}
+
 pub fn tick_action_cooldown(cooldown: &mut u32) {
     *cooldown = cooldown.saturating_sub(1);
 }
 
 fn in_reach(player: &PlayerState, x: u16, y: u16) -> bool {
-    player.reach_bounds(&PLAYER_METADATA).contains(x, y)
+    player.reach_bounds(&crate::PLAYER_METADATA).contains(x, y)
 }
 
 fn overlaps_player(player: &PlayerState, x: u16, y: u16) -> bool {
@@ -64,29 +79,51 @@ fn validate_target(
     Ok(())
 }
 
-pub fn break_block(
+pub fn seed_drop_roll(world: &World, x: u16, y: u16, tile: u16, nonce: u64) -> u8 {
+    let salt = 0xd1b5_4a32_d192_ed03u64 ^ nonce.rotate_left(17) ^ (u64::from(tile) << 32);
+    (crate::world::tile_hash(world.seed(), x, y, salt) % 100) as u8
+}
+
+pub fn hit_block(
     world: &mut World,
-    inventory: &mut Inventory,
     player: &PlayerState,
     layer: u8,
     x: u16,
     y: u16,
     cooldown: &mut u32,
-) -> Result<u16, ActionError> {
+    hits: &mut u16,
+    nonce: u64,
+) -> Result<HitResult, ActionError> {
     validate_target(player, x, y, layer, *cooldown)?;
     let tile = world.tile(layer, x, y).ok_or(ActionError::OutOfBounds)?;
     if tile == TILE_AIR {
         return Err(ActionError::Empty);
     }
-    let item = item_for_tile(tile).ok_or(ActionError::UnsupportedTile)?;
-    let mut next_inventory = inventory.clone();
-    next_inventory
-        .add(item, 1)
-        .map_err(ActionError::Inventory)?;
-    world.set_tile(layer, x, y, TILE_AIR);
-    *inventory = next_inventory;
+    let meta = block_metadata(tile).ok_or(ActionError::UnsupportedTile)?;
+    let hits_needed = meta.hits_to_break.max(1);
+    *hits = hits.saturating_add(1);
     *cooldown = ACTION_COOLDOWN_TICKS;
-    Ok(item)
+    if *hits < hits_needed {
+        return Ok(HitResult::Progress {
+            hits: *hits,
+            hits_needed,
+        });
+    }
+    let seed_item = if meta.is_farmable()
+        && seed_drop_roll(world, x, y, tile, nonce) < meta.seed_drop_chance_percent
+    {
+        meta.seed.map(|seed| seed.item)
+    } else {
+        None
+    };
+    world.set_tile(layer, x, y, TILE_AIR);
+    *hits = 0;
+    Ok(HitResult::Broken(BreakDrop {
+        item: meta.drop_item,
+        quantity: 1,
+        seed_item,
+        seed_quantity: u16::from(seed_item.is_some()),
+    }))
 }
 
 pub fn place_block(
@@ -122,7 +159,8 @@ pub fn place_block(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_protocol::{ITEM_DIRT, ITEM_ROCK, TILE_DIRT, TILE_ROCK};
+    use crate::metadata::{DIRT_SEED_DROP_CHANCE_PERCENT, DIRT_SEED_METADATA, block_metadata};
+    use game_protocol::{ITEM_DIRT, ITEM_DIRT_SEED, ITEM_ROCK, TILE_DIRT, TILE_ROCK};
 
     fn test_world_and_player() -> (World, PlayerState, Inventory) {
         let mut world = World::generate("BLOCKFOLK", 1).unwrap();
@@ -143,51 +181,103 @@ mod tests {
         (world, player, Inventory::new())
     }
 
+    fn break_once(
+        world: &mut World,
+        player: &PlayerState,
+        layer: u8,
+        x: u16,
+        y: u16,
+        nonce: u64,
+    ) -> Result<BreakDrop, ActionError> {
+        let mut hits = 0;
+        loop {
+            let mut cooldown = 0;
+            match hit_block(world, player, layer, x, y, &mut cooldown, &mut hits, nonce)? {
+                HitResult::Progress { .. } => continue,
+                HitResult::Broken(drop) => return Ok(drop),
+            }
+        }
+    }
+
     #[test]
-    fn break_credits_once_and_place_consumes_once() {
+    fn dirt_takes_three_hits_drops_on_ground_and_place_consumes_once() {
         let (mut world, player, mut inventory) = test_world_and_player();
         world.set_tile(LAYER_FOREGROUND, 22, 20, TILE_DIRT);
         let mut cooldown = 0;
+        let mut hits = 0;
+        let nonce = 0;
         assert_eq!(
-            break_block(
+            hit_block(
                 &mut world,
-                &mut inventory,
                 &player,
                 LAYER_FOREGROUND,
                 22,
                 20,
-                &mut cooldown
+                &mut cooldown,
+                &mut hits,
+                nonce
             ),
-            Ok(ITEM_DIRT)
+            Ok(HitResult::Progress {
+                hits: 1,
+                hits_needed: 3
+            })
         );
-        assert_eq!(world.tile(LAYER_FOREGROUND, 22, 20), Some(TILE_AIR));
-        assert_eq!(inventory.slots()[0].quantity, 1);
         assert_eq!(
-            break_block(
+            hit_block(
                 &mut world,
-                &mut inventory,
                 &player,
                 LAYER_FOREGROUND,
                 22,
                 20,
-                &mut cooldown
+                &mut cooldown,
+                &mut hits,
+                nonce
             ),
             Err(ActionError::Cooldown)
         );
         cooldown = 0;
         assert_eq!(
-            break_block(
+            hit_block(
                 &mut world,
-                &mut inventory,
                 &player,
                 LAYER_FOREGROUND,
                 22,
                 20,
-                &mut cooldown
+                &mut cooldown,
+                &mut hits,
+                nonce
             ),
-            Err(ActionError::Empty)
+            Ok(HitResult::Progress {
+                hits: 2,
+                hits_needed: 3
+            })
         );
+        cooldown = 0;
+        let roll = seed_drop_roll(&world, 22, 20, TILE_DIRT, nonce);
+        let broken = hit_block(
+            &mut world,
+            &player,
+            LAYER_FOREGROUND,
+            22,
+            20,
+            &mut cooldown,
+            &mut hits,
+            nonce,
+        )
+        .unwrap();
+        let HitResult::Broken(drop) = broken else {
+            panic!("third hit must break dirt");
+        };
+        assert_eq!(drop.item, ITEM_DIRT);
+        assert_eq!(drop.quantity, 1);
+        assert_eq!(
+            drop.seed_item,
+            (roll < DIRT_SEED_DROP_CHANCE_PERCENT).then_some(ITEM_DIRT_SEED)
+        );
+        assert_eq!(world.tile(LAYER_FOREGROUND, 22, 20), Some(TILE_AIR));
+        assert_eq!(inventory.slots()[0].quantity, 0);
 
+        inventory.add(ITEM_DIRT, 1).unwrap();
         cooldown = 0;
         assert_eq!(
             place_block(
@@ -212,56 +302,51 @@ mod tests {
         world.set_tile(LAYER_FOREGROUND, 0, 10, TILE_ROCK);
         world.set_tile(LAYER_FOREGROUND, 50, 38, TILE_DIRT);
         let mut cooldown = 0;
-        let inventory_before = inventory.clone();
+        let mut hits = 0;
         assert_eq!(
-            break_block(
+            hit_block(
                 &mut world,
-                &mut inventory,
                 &player,
                 LAYER_FOREGROUND,
                 40,
                 20,
-                &mut cooldown
+                &mut cooldown,
+                &mut hits,
+                0
             ),
             Err(ActionError::OutOfReach)
         );
         assert_eq!(
-            break_block(
+            hit_block(
                 &mut world,
-                &mut inventory,
                 &player,
                 LAYER_FOREGROUND,
                 0,
                 10,
-                &mut cooldown
+                &mut cooldown,
+                &mut hits,
+                0
             ),
             Err(ActionError::Protected)
         );
         assert_eq!(
-            break_block(
-                &mut world,
-                &mut inventory,
-                &player,
-                9,
-                20,
-                20,
-                &mut cooldown
-            ),
+            hit_block(&mut world, &player, 9, 20, 20, &mut cooldown, &mut hits, 0),
             Err(ActionError::InvalidLayer)
         );
         assert_eq!(world.tile(LAYER_FOREGROUND, 20, 20), Some(TILE_ROCK));
-        assert_eq!(inventory, inventory_before);
+        assert_eq!(inventory.slots()[0].quantity, 0);
 
         cooldown = 1;
         assert_eq!(
-            break_block(
+            hit_block(
                 &mut world,
-                &mut inventory,
                 &player,
                 LAYER_FOREGROUND,
                 20,
                 20,
-                &mut cooldown
+                &mut cooldown,
+                &mut hits,
+                0
             ),
             Err(ActionError::Cooldown)
         );
@@ -285,117 +370,41 @@ mod tests {
     }
 
     #[test]
-    fn failed_break_with_full_inventory_leaves_world_intact() {
+    fn blocked_break_with_full_inventory_still_drops() {
         let (mut world, player, mut inventory) = test_world_and_player();
         world.set_tile(LAYER_FOREGROUND, 20, 20, TILE_ROCK);
         for _ in 0..game_protocol::INVENTORY_SLOTS {
             inventory.add(ITEM_DIRT, 99).unwrap();
         }
         let before = inventory.clone();
-        let mut cooldown = 0;
         assert_eq!(
-            break_block(
-                &mut world,
-                &mut inventory,
-                &player,
-                LAYER_FOREGROUND,
-                20,
-                20,
-                &mut cooldown
-            ),
-            Err(ActionError::Inventory(InventoryError::Full))
+            break_once(&mut world, &player, LAYER_FOREGROUND, 20, 20, 7),
+            Ok(BreakDrop {
+                item: ITEM_ROCK,
+                quantity: 1,
+                seed_item: None,
+                seed_quantity: 0,
+            })
         );
-        assert_eq!(world.tile(LAYER_FOREGROUND, 20, 20), Some(TILE_ROCK));
+        assert_eq!(world.tile(LAYER_FOREGROUND, 20, 20), Some(TILE_AIR));
         assert_eq!(inventory, before);
-    }
-
-    #[test]
-    fn spawn_floor_below_player_is_breakable() {
-        let mut world = World::generate("BLOCKFOLK", 1).unwrap();
-        let player = PlayerState::spawn();
-        let mut inventory = Inventory::new();
-        let mut cooldown = 0;
-        assert_eq!(
-            break_block(
-                &mut world,
-                &mut inventory,
-                &player,
-                LAYER_FOREGROUND,
-                crate::SPAWN_X,
-                crate::SPAWN_Y,
-                &mut cooldown,
-            ),
-            Ok(ITEM_DIRT)
-        );
-    }
-
-    #[test]
-    fn reach_uses_player_metadata_bounds() {
-        let (mut world, player, mut inventory) = test_world_and_player();
-        for (x, y) in [(18, 16), (22, 20), (20, 16), (20, 20), (18, 18), (22, 18)] {
-            world.set_tile(LAYER_FOREGROUND, x, y, TILE_ROCK);
-        }
-        let mut cooldown = 0;
-        for (x, y) in [(18, 16), (22, 20), (20, 16), (20, 20), (18, 18), (22, 18)] {
-            cooldown = 0;
-            assert_eq!(
-                break_block(
-                    &mut world,
-                    &mut inventory,
-                    &player,
-                    LAYER_FOREGROUND,
-                    x,
-                    y,
-                    &mut cooldown,
-                ),
-                Ok(ITEM_ROCK)
-            );
-        }
-        cooldown = 0;
-        assert_eq!(
-            break_block(
-                &mut world,
-                &mut inventory,
-                &player,
-                LAYER_FOREGROUND,
-                23,
-                18,
-                &mut cooldown,
-            ),
-            Err(ActionError::OutOfReach)
-        );
-        assert_eq!(
-            break_block(
-                &mut world,
-                &mut inventory,
-                &player,
-                LAYER_FOREGROUND,
-                20,
-                21,
-                &mut cooldown,
-            ),
-            Err(ActionError::OutOfReach)
-        );
     }
 
     #[test]
     fn background_layer_can_be_edited_without_player_collision() {
         let (mut world, player, mut inventory) = test_world_and_player();
         world.set_tile(LAYER_BACKGROUND, 20, 18, TILE_ROCK);
-        let mut cooldown = 0;
         assert_eq!(
-            break_block(
-                &mut world,
-                &mut inventory,
-                &player,
-                LAYER_BACKGROUND,
-                20,
-                18,
-                &mut cooldown
-            ),
-            Ok(ITEM_ROCK)
+            break_once(&mut world, &player, LAYER_BACKGROUND, 20, 18, 3),
+            Ok(BreakDrop {
+                item: ITEM_ROCK,
+                quantity: 1,
+                seed_item: None,
+                seed_quantity: 0,
+            })
         );
-        cooldown = 0;
+        inventory.add(ITEM_ROCK, 1).unwrap();
+        let mut cooldown = 0;
         assert_eq!(
             place_block(
                 &mut world,
@@ -409,5 +418,89 @@ mod tests {
             Ok(TILE_ROCK)
         );
         assert_eq!(world.tile(LAYER_BACKGROUND, 20, 18), Some(TILE_ROCK));
+    }
+
+    #[test]
+    fn reach_uses_player_metadata_bounds() {
+        let (mut world, player, _) = test_world_and_player();
+        for (x, y) in [(18, 16), (22, 20), (20, 16), (20, 20), (18, 18), (22, 18)] {
+            world.set_tile(LAYER_FOREGROUND, x, y, TILE_DIRT);
+        }
+        for (x, y) in [(18, 16), (22, 20), (20, 16), (20, 20), (18, 18), (22, 18)] {
+            assert_eq!(
+                break_once(&mut world, &player, LAYER_FOREGROUND, x, y, 1),
+                Ok(BreakDrop {
+                    item: ITEM_DIRT,
+                    quantity: 1,
+                    seed_item: (seed_drop_roll(&world, x, y, TILE_DIRT, 1)
+                        < DIRT_SEED_DROP_CHANCE_PERCENT)
+                        .then_some(ITEM_DIRT_SEED),
+                    seed_quantity: u16::from(
+                        seed_drop_roll(&world, x, y, TILE_DIRT, 1) < DIRT_SEED_DROP_CHANCE_PERCENT
+                    ),
+                })
+            );
+        }
+        let mut cooldown = 0;
+        let mut hits = 0;
+        assert_eq!(
+            hit_block(
+                &mut world,
+                &player,
+                LAYER_FOREGROUND,
+                23,
+                18,
+                &mut cooldown,
+                &mut hits,
+                1
+            ),
+            Err(ActionError::OutOfReach)
+        );
+        assert_eq!(
+            hit_block(
+                &mut world,
+                &player,
+                LAYER_FOREGROUND,
+                20,
+                21,
+                &mut cooldown,
+                &mut hits,
+                1
+            ),
+            Err(ActionError::OutOfReach)
+        );
+    }
+
+    #[test]
+    fn spawn_floor_below_player_is_breakable() {
+        let mut world = World::generate("BLOCKFOLK", 1).unwrap();
+        let player = PlayerState::spawn();
+        let hit = break_once(
+            &mut world,
+            &player,
+            LAYER_FOREGROUND,
+            crate::SPAWN_X,
+            crate::SPAWN_Y,
+            0,
+        )
+        .unwrap();
+        assert_eq!(hit.item, ITEM_DIRT);
+    }
+
+    #[test]
+    fn dirt_seed_growth_and_drop_chance_are_metadata_driven() {
+        let dirt = block_metadata(TILE_DIRT).unwrap();
+        assert!(dirt.is_farmable());
+        assert_eq!(DIRT_SEED_METADATA.grow_time_seconds, 31);
+        let world = World::generate("BLOCKFOLK", 1).unwrap();
+        let seeds = (0..1000u64)
+            .filter(|nonce| {
+                seed_drop_roll(&world, 20, 20, TILE_DIRT, *nonce) < dirt.seed_drop_chance_percent
+            })
+            .count();
+        assert!(
+            (70..=130).contains(&seeds),
+            "unexpected seed rate: {seeds}/1000"
+        );
     }
 }

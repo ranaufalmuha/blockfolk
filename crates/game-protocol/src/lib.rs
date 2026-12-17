@@ -19,6 +19,7 @@ pub const ITEM_NONE: u16 = 0;
 pub const ITEM_DIRT: u16 = 1;
 pub const ITEM_ROCK: u16 = 2;
 pub const ITEM_LAVA: u16 = 3;
+pub const ITEM_DIRT_SEED: u16 = 4;
 
 pub const LAYER_FOREGROUND: u8 = 0;
 pub const LAYER_BACKGROUND: u8 = 1;
