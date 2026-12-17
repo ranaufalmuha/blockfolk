@@ -6,12 +6,48 @@ use crate::world::{SPAWN_X, SPAWN_Y};
 pub const FIXED_ONE: i32 = 1024;
 pub const PLAYER_HALF_WIDTH: i32 = 384;
 pub const PLAYER_WIDTH: i32 = PLAYER_HALF_WIDTH * 2;
-pub const PLAYER_HEIGHT: i32 = 1400;
+pub const PLAYER_HEIGHT: i32 = FIXED_ONE;
+pub const PLAYER_REACH_UP: i32 = 2;
+pub const PLAYER_REACH_SIDE: i32 = 2;
+pub const PLAYER_REACH_DOWN: i32 = 2;
 pub const MOVE_SPEED: i32 = 82;
 pub const GRAVITY: i32 = 42;
 pub const JUMP_VELOCITY: i32 = -620;
 pub const MAX_FALL_SPEED: i32 = 760;
 pub const MAX_SUBSTEP: i32 = 96;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlayerMetadata {
+    pub width: i32,
+    pub height: i32,
+    pub reach_up: i32,
+    pub reach_side: i32,
+    pub reach_down: i32,
+}
+
+pub const PLAYER_METADATA: PlayerMetadata = PlayerMetadata {
+    width: PLAYER_WIDTH,
+    height: PLAYER_HEIGHT,
+    reach_up: PLAYER_REACH_UP,
+    reach_side: PLAYER_REACH_SIDE,
+    reach_down: PLAYER_REACH_DOWN,
+};
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TileBounds {
+    pub min_x: i32,
+    pub max_x: i32,
+    pub min_y: i32,
+    pub max_y: i32,
+}
+
+impl TileBounds {
+    pub fn contains(&self, x: u16, y: u16) -> bool {
+        let x = i32::from(x);
+        let y = i32::from(y);
+        x >= self.min_x && x <= self.max_x && y >= self.min_y && y <= self.max_y
+    }
+}
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub struct MovementInput {
@@ -69,6 +105,16 @@ impl PlayerState {
             (self.x + PLAYER_HALF_WIDTH).div_euclid(FIXED_ONE),
             self.y.div_euclid(FIXED_ONE),
         )
+    }
+
+    pub fn reach_bounds(&self, metadata: &PlayerMetadata) -> TileBounds {
+        let (px, py) = self.tile_position();
+        TileBounds {
+            min_x: px - metadata.reach_side,
+            max_x: px + metadata.reach_side,
+            min_y: py - metadata.reach_up,
+            max_y: py + metadata.reach_down,
+        }
     }
 }
 
@@ -279,6 +325,36 @@ mod tests {
             );
         }
         assert!(right.x + PLAYER_WIDTH <= i32::from(WORLD_WIDTH) * FIXED_ONE);
+    }
+
+    #[test]
+    fn player_is_one_block_tall_with_directional_reach_metadata() {
+        assert_eq!(PLAYER_HEIGHT, FIXED_ONE);
+        assert_eq!(PLAYER_METADATA.height, FIXED_ONE);
+        assert_eq!(PLAYER_METADATA.reach_up, 2);
+        assert_eq!(PLAYER_METADATA.reach_side, 2);
+        assert_eq!(PLAYER_METADATA.reach_down, 2);
+        let player = PlayerState {
+            x: 20 * FIXED_ONE,
+            y: 18 * FIXED_ONE,
+            vx: 0,
+            vy: 0,
+            grounded: true,
+        };
+        let bounds = player.reach_bounds(&PLAYER_METADATA);
+        assert_eq!(
+            bounds,
+            TileBounds {
+                min_x: 18,
+                max_x: 22,
+                min_y: 16,
+                max_y: 20,
+            }
+        );
+        assert!(bounds.contains(22, 20));
+        assert!(bounds.contains(18, 16));
+        assert!(!bounds.contains(23, 20));
+        assert!(!bounds.contains(20, 21));
     }
 
     #[test]

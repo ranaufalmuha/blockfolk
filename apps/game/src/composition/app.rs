@@ -5,7 +5,9 @@ use crate::features::player::PlayerPlugin;
 use crate::features::world::WorldPlugin;
 
 use super::navigator::{AppState, NavigatorPlugin};
-use super::world_flow::handle_block_actions;
+use super::world_flow::{
+    despawn_hover_edges, handle_block_actions, spawn_hover_edges, update_hover_edges,
+};
 
 pub fn run() {
     App::new()
@@ -19,9 +21,11 @@ pub fn run() {
             ..default()
         }))
         .add_plugins((WorldPlugin, PlayerPlugin, InventoryPlugin, NavigatorPlugin))
+        .add_systems(OnEnter(AppState::InWorld), spawn_hover_edges)
+        .add_systems(OnExit(AppState::InWorld), despawn_hover_edges)
         .add_systems(
             Update,
-            handle_block_actions.run_if(in_state(AppState::InWorld)),
+            (update_hover_edges, handle_block_actions).run_if(in_state(AppState::InWorld)),
         )
         .run();
 }

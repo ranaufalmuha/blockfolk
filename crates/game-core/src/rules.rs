@@ -3,9 +3,8 @@ use game_protocol::{
     item_for_tile, tile_for_item,
 };
 
-use crate::{Inventory, InventoryError, PlayerState, World, is_protected};
+use crate::{Inventory, InventoryError, PLAYER_METADATA, PlayerState, World, is_protected};
 
-pub const REACH_TILES: i32 = 5;
 pub const ACTION_COOLDOWN_TICKS: u32 = 15;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -27,10 +26,7 @@ pub fn tick_action_cooldown(cooldown: &mut u32) {
 }
 
 fn in_reach(player: &PlayerState, x: u16, y: u16) -> bool {
-    let (px, py) = player.tile_position();
-    let dx = (i32::from(x) - px).abs();
-    let dy = (i32::from(y) - py).abs();
-    dx <= REACH_TILES && dy <= REACH_TILES
+    player.reach_bounds(&PLAYER_METADATA).contains(x, y)
 }
 
 fn overlaps_player(player: &PlayerState, x: u16, y: u16) -> bool {
@@ -280,7 +276,7 @@ mod tests {
                 &player,
                 LAYER_FOREGROUND,
                 20,
-                19,
+                18,
                 &mut cooldown
             ),
             Err(ActionError::Collision)
@@ -311,6 +307,55 @@ mod tests {
         );
         assert_eq!(world.tile(LAYER_FOREGROUND, 20, 20), Some(TILE_ROCK));
         assert_eq!(inventory, before);
+    }
+
+    #[test]
+    fn reach_uses_player_metadata_bounds() {
+        let (mut world, player, mut inventory) = test_world_and_player();
+        for (x, y) in [(18, 16), (22, 20), (20, 16), (20, 20), (18, 18), (22, 18)] {
+            world.set_tile(LAYER_FOREGROUND, x, y, TILE_ROCK);
+        }
+        let mut cooldown = 0;
+        for (x, y) in [(18, 16), (22, 20), (20, 16), (20, 20), (18, 18), (22, 18)] {
+            cooldown = 0;
+            assert_eq!(
+                break_block(
+                    &mut world,
+                    &mut inventory,
+                    &player,
+                    LAYER_FOREGROUND,
+                    x,
+                    y,
+                    &mut cooldown,
+                ),
+                Ok(ITEM_ROCK)
+            );
+        }
+        cooldown = 0;
+        assert_eq!(
+            break_block(
+                &mut world,
+                &mut inventory,
+                &player,
+                LAYER_FOREGROUND,
+                23,
+                18,
+                &mut cooldown,
+            ),
+            Err(ActionError::OutOfReach)
+        );
+        assert_eq!(
+            break_block(
+                &mut world,
+                &mut inventory,
+                &player,
+                LAYER_FOREGROUND,
+                20,
+                21,
+                &mut cooldown,
+            ),
+            Err(ActionError::OutOfReach)
+        );
     }
 
     #[test]
