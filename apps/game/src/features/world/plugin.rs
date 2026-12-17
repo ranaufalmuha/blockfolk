@@ -2,7 +2,8 @@ use bevy::prelude::*;
 
 use super::gameplay::WorldState;
 use super::presentation::{
-    LavaAnimation, TileEntities, animate_lava, load_tile_textures, sync_tile_entities,
+    CrackEntities, LavaAnimation, TileEntities, animate_lava, load_tile_textures,
+    sync_crack_overlays, sync_tile_entities,
 };
 
 pub struct WorldPlugin;
@@ -12,10 +13,14 @@ impl Plugin for WorldPlugin {
         app.insert_resource(ClearColor(Color::srgb(0.06, 0.08, 0.12)))
             .insert_resource(WorldState::new("BLOCKFOLK", 1))
             .init_resource::<TileEntities>()
+            .init_resource::<CrackEntities>()
             .init_resource::<LavaAnimation>()
             .add_systems(Startup, (spawn_camera, load_tile_textures))
             .add_systems(FixedUpdate, tick_cooldown)
-            .add_systems(Update, (sync_tile_entities, animate_lava));
+            .add_systems(
+                Update,
+                (sync_tile_entities, sync_crack_overlays, animate_lava),
+            );
     }
 }
 

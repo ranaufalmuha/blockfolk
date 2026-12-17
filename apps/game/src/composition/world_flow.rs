@@ -44,6 +44,8 @@ pub(super) struct GroundDrop {
     quantity: u16,
     age: f32,
     epoch: u64,
+    base: Vec2,
+    phase: f32,
 }
 
 fn drop_texture(item: u16) -> Option<&'static str> {
@@ -67,12 +69,15 @@ fn spawn_drop(
     let Some(texture) = drop_texture(item) else {
         return;
     };
+    let phase = position.x * 0.09 + position.y * 0.13 + f32::from(item) * 0.7;
     commands.spawn((
         GroundDrop {
             item,
             quantity,
             age: 0.0,
             epoch,
+            base: position,
+            phase,
         },
         Sprite {
             image: assets.load(texture),
@@ -341,7 +346,7 @@ pub(super) fn update_ground_drops(
     world: Res<WorldState>,
     player: Res<PlayerView>,
     mut inventory: ResMut<InventoryState>,
-    mut drops: Query<(Entity, &mut GroundDrop, &Transform)>,
+    mut drops: Query<(Entity, &mut GroundDrop, &mut Transform)>,
 ) {
     let delta = time.delta_secs();
     let player_left = player.state.x as f32 * PIXELS_PER_UNIT;
@@ -350,16 +355,19 @@ pub(super) fn update_ground_drops(
         WORLD_HEIGHT as f32 * TILE_SIZE - (player.state.y + PLAYER_HEIGHT) as f32 * PIXELS_PER_UNIT;
     let player_bottom = WORLD_HEIGHT as f32 * TILE_SIZE - player.state.y as f32 * PIXELS_PER_UNIT;
 
-    for (entity, mut drop, transform) in &mut drops {
+    for (entity, mut drop, mut transform) in &mut drops {
         if drop.epoch != world.epoch() {
             commands.entity(entity).despawn();
             continue;
         }
         drop.age += delta;
+        let bob = (time.elapsed_secs() * 3.2 + drop.phase).sin() * 2.0;
+        transform.translation.x = drop.base.x;
+        transform.translation.y = drop.base.y + bob;
         if drop.age < DROP_PICKUP_DELAY {
             continue;
         }
-        let pos = transform.translation.truncate();
+        let pos = drop.base;
         let overlaps = pos.x >= player_left - DROP_PICKUP_PAD
             && pos.x <= player_right + DROP_PICKUP_PAD
             && pos.y >= player_top - DROP_PICKUP_PAD

@@ -22,6 +22,8 @@ pub struct WorldState {
     tick: u64,
     break_nonce: u64,
     epoch: u64,
+    damage_revision: u64,
+    damaged: Vec<usize>,
 }
 
 impl WorldState {
@@ -45,6 +47,8 @@ impl WorldState {
             tick: 0,
             break_nonce: 0,
             epoch: 1,
+            damage_revision: 1,
+            damaged: Vec::new(),
         }
     }
 
@@ -61,6 +65,8 @@ impl WorldState {
         self.background_revision.fill(self.revision);
         self.hits.fill(0);
         self.last_hit_tick.fill(0);
+        self.damaged.clear();
+        self.bump_damage();
         self.break_nonce = 0;
         self.epoch = self.epoch.wrapping_add(1).max(1);
         Ok(())
@@ -98,6 +104,19 @@ impl WorldState {
         self.epoch
     }
 
+    pub fn damage_revision(&self) -> u64 {
+        self.damage_revision
+    }
+
+    pub fn tile_hits(&self, layer: u8, x: u16, y: u16) -> u16 {
+        if layer > LAYER_BACKGROUND || x >= WORLD_WIDTH || y >= WORLD_HEIGHT {
+            return 0;
+        }
+        let cells = (WORLD_WIDTH * WORLD_HEIGHT) as usize;
+        let idx = (layer as usize) * cells + (y as usize) * (WORLD_WIDTH as usize) + x as usize;
+        self.hits[idx]
+    }
+
     pub fn tile_at(&self, layer: u8, x: u16, y: u16) -> Option<u16> {
         self.world.tile(layer, x, y)
     }
@@ -109,6 +128,52 @@ impl WorldState {
     pub fn tick_action_cooldown(&mut self) {
         self.tick = self.tick.saturating_add(1);
         tick_action_cooldown(&mut self.action_cooldown);
+        self.expire_damage();
+    }
+
+    fn bump_damage(&mut self) {
+        self.damage_revision = self.damage_revision.wrapping_add(1).max(1);
+    }
+
+    fn remove_damaged(&mut self, idx: usize) {
+        if let Some(pos) = self.damaged.iter().position(|&entry| entry == idx) {
+            self.damaged.swap_remove(pos);
+        }
+    }
+
+    fn expire_damage(&mut self) {
+        if self.damaged.is_empty() {
+            return;
+        }
+        let cells = (WORLD_WIDTH * WORLD_HEIGHT) as usize;
+        let mut kept = Vec::with_capacity(self.damaged.len());
+        let mut changed = false;
+        for idx in core::mem::take(&mut self.damaged) {
+            let layer = (idx / cells) as u8;
+            let cell = idx % cells;
+            let x = (cell % WORLD_WIDTH as usize) as u16;
+            let y = (cell / WORLD_WIDTH as usize) as u16;
+            let restore_ticks = self
+                .world
+                .tile(layer, x, y)
+                .and_then(block_metadata)
+                .map_or(8 * FIXED_UPDATE_HZ, |meta| {
+                    u64::from(meta.restore_inactive_seconds) * FIXED_UPDATE_HZ
+                });
+            if self.hits[idx] == 0 {
+                continue;
+            }
+            if self.tick.saturating_sub(self.last_hit_tick[idx]) > restore_ticks {
+                self.hits[idx] = 0;
+                changed = true;
+            } else {
+                kept.push(idx);
+            }
+        }
+        self.damaged = kept;
+        if changed {
+            self.bump_damage();
+        }
     }
 
     pub fn hit_block_at(
@@ -133,9 +198,12 @@ impl WorldState {
             .map_or(8 * FIXED_UPDATE_HZ, |meta| {
                 u64::from(meta.restore_inactive_seconds) * FIXED_UPDATE_HZ
             });
-        if self.tick.saturating_sub(self.last_hit_tick[idx]) > restore_ticks {
+        if self.hits[idx] > 0 && self.tick.saturating_sub(self.last_hit_tick[idx]) > restore_ticks {
             self.hits[idx] = 0;
+            self.remove_damaged(idx);
+            self.bump_damage();
         }
+        let was_undamaged = self.hits[idx] == 0;
         let mut progress = self.hits[idx];
         let mut cooldown = self.action_cooldown;
         let result = hit_block(
@@ -150,11 +218,22 @@ impl WorldState {
         );
         let result = result?;
         self.action_cooldown = cooldown;
-        self.hits[idx] = progress;
         self.last_hit_tick[idx] = self.tick;
-        if matches!(result, HitResult::Broken(_)) {
-            self.break_nonce = self.break_nonce.wrapping_add(1);
-            self.mark_tile_changed(layer, x, y);
+        match result {
+            HitResult::Progress { .. } => {
+                if was_undamaged && progress > 0 {
+                    self.damaged.push(idx);
+                }
+                self.hits[idx] = progress;
+                self.bump_damage();
+            }
+            HitResult::Broken(_) => {
+                self.hits[idx] = 0;
+                self.remove_damaged(idx);
+                self.break_nonce = self.break_nonce.wrapping_add(1);
+                self.bump_damage();
+                self.mark_tile_changed(layer, x, y);
+            }
         }
         Ok(result)
     }
@@ -186,10 +265,20 @@ impl WorldState {
         if layer == LAYER_BACKGROUND {
             self.background_revision[idx] = self.revision;
         } else {
-            self.foreground_revision[idx] = self.revision;
+            let width = WORLD_WIDTH as usize;
+            let rev = self.revision;
+            self.foreground_revision[idx] = rev;
+            if y > 0 {
+                self.foreground_revision[idx - width] = rev;
+            }
             if y + 1 < WORLD_HEIGHT {
-                let below = (y as usize + 1) * (WORLD_WIDTH as usize) + x as usize;
-                self.foreground_revision[below] = self.revision;
+                self.foreground_revision[idx + width] = rev;
+            }
+            if x > 0 {
+                self.foreground_revision[idx - 1] = rev;
+            }
+            if x + 1 < WORLD_WIDTH {
+                self.foreground_revision[idx + 1] = rev;
             }
         }
     }
@@ -198,5 +287,58 @@ impl WorldState {
 impl TileQuery for WorldState {
     fn tile(&self, x: u16, y: u16) -> Option<u16> {
         self.world.tile(LAYER_FOREGROUND, x, y)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use game_core::{SPAWN_X, SPAWN_Y};
+    use game_protocol::TILE_AIR;
+
+    #[test]
+    fn hit_damage_progress_expires_after_inactivity() {
+        let mut world = WorldState::new("BLOCKFOLK", 1);
+        let player = PlayerState::spawn();
+        let rev0 = world.damage_revision();
+        let first = world
+            .hit_block_at(&player, LAYER_FOREGROUND, SPAWN_X, SPAWN_Y)
+            .unwrap();
+        assert!(matches!(
+            first,
+            HitResult::Progress {
+                hits: 1,
+                hits_needed: 3
+            }
+        ));
+        assert!(world.damage_revision() > rev0);
+        assert_eq!(world.tile_hits(LAYER_FOREGROUND, SPAWN_X, SPAWN_Y), 1);
+
+        for _ in 0..15 {
+            world.tick_action_cooldown();
+        }
+        for _ in 0..520 {
+            world.tick_action_cooldown();
+        }
+        assert_eq!(world.tile_hits(LAYER_FOREGROUND, SPAWN_X, SPAWN_Y), 0);
+        let rev1 = world.damage_revision();
+        let again = world
+            .hit_block_at(&player, LAYER_FOREGROUND, SPAWN_X, SPAWN_Y)
+            .unwrap();
+        assert!(matches!(again, HitResult::Progress { hits: 1, .. }));
+        assert!(world.damage_revision() > rev1);
+    }
+
+    #[test]
+    fn tile_change_invalidates_four_neighbor_exposure_masks() {
+        let mut world = WorldState::new("BLOCKFOLK", 1);
+        let x = 50u16;
+        let y = 39u16;
+        assert!(world.set_tile(LAYER_FOREGROUND, x, y, TILE_AIR));
+        let rev = world.revision();
+        let idx = |x: u16, y: u16| (y as usize) * WORLD_WIDTH as usize + x as usize;
+        for (nx, ny) in [(x, y), (x, y - 1), (x, y + 1), (x - 1, y), (x + 1, y)] {
+            assert_eq!(world.tile_revision(LAYER_FOREGROUND, idx(nx, ny)), rev);
+        }
     }
 }

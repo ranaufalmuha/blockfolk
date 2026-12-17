@@ -7,46 +7,42 @@ use game_protocol::{
 use super::gameplay::WorldState;
 
 pub const TILE_SIZE: f32 = 32.0;
-pub const DIRT_VARIANTS: usize = 4;
-pub const DIRT_TOP_VARIANTS: usize = 4;
+pub const DIRT_MASKS: usize = 16;
 pub const ROCK_VARIANTS: usize = 2;
 pub const LAVA_FRAMES: usize = 4;
+pub const CRACK_STAGES: usize = 3;
 const BG_Z: f32 = -1.0;
 const FG_Z: f32 = 0.0;
+const CRACK_FG_Z: f32 = 0.25;
+const CRACK_BG_Z: f32 = -0.5;
 const BOUNDARY_COLOR: Color = Color::srgb(0.22, 0.18, 0.3);
 const BACKGROUND_TINT: Color = Color::srgb(0.42, 0.45, 0.52);
 
 #[derive(Resource)]
 pub struct TileTextures {
-    pub dirt: [Handle<Image>; DIRT_VARIANTS],
-    pub dirt_top: [Handle<Image>; DIRT_TOP_VARIANTS],
+    pub dirt: [Handle<Image>; DIRT_MASKS],
     pub rock: [Handle<Image>; ROCK_VARIANTS],
     pub lava: [Handle<Image>; LAVA_FRAMES],
+    pub crack: [Handle<Image>; CRACK_STAGES],
 }
 
 impl TileTextures {
     pub fn load(assets: &AssetServer) -> Self {
-        let mut dirt = core::array::from_fn(|_| Handle::default());
-        let mut dirt_top = core::array::from_fn(|_| Handle::default());
-        let mut rock = core::array::from_fn(|_| Handle::default());
-        let mut lava = core::array::from_fn(|_| Handle::default());
-        for (i, handle) in dirt.iter_mut().enumerate() {
-            *handle = assets.load(format!("textures/features/world/dirt_{i}.png"));
-        }
-        for (i, handle) in dirt_top.iter_mut().enumerate() {
-            *handle = assets.load(format!("textures/features/world/dirt_top_{i}.png"));
-        }
-        for (i, handle) in rock.iter_mut().enumerate() {
-            *handle = assets.load(format!("textures/features/world/rock_{i}.png"));
-        }
-        for (i, handle) in lava.iter_mut().enumerate() {
-            *handle = assets.load(format!("textures/features/world/lava_{i}.png"));
-        }
+        let dirt = core::array::from_fn(|i| {
+            assets.load(format!("textures/features/world/dirt_mask_{i}.png"))
+        });
+        let rock =
+            core::array::from_fn(|i| assets.load(format!("textures/features/world/rock_{i}.png")));
+        let lava =
+            core::array::from_fn(|i| assets.load(format!("textures/features/world/lava_{i}.png")));
+        let crack = core::array::from_fn(|i| {
+            assets.load(format!("textures/features/world/crack_{}.png", i + 1))
+        });
         Self {
             dirt,
-            dirt_top,
             rock,
             lava,
+            crack,
         }
     }
 }
@@ -102,6 +98,26 @@ impl TileEntities {
     }
 }
 
+#[derive(Resource)]
+pub struct CrackEntities {
+    entities: [Vec<Option<Entity>>; 2],
+    stages: [Vec<u8>; 2],
+    seen_revision: u64,
+    initialized: bool,
+}
+
+impl Default for CrackEntities {
+    fn default() -> Self {
+        let cells = (WORLD_WIDTH * WORLD_HEIGHT) as usize;
+        Self {
+            entities: [vec![None; cells], vec![None; cells]],
+            stages: [vec![0; cells], vec![0; cells]],
+            seen_revision: 0,
+            initialized: false,
+        }
+    }
+}
+
 pub fn tile_world_position(x: u16, y: u16) -> Vec2 {
     Vec2::new(
         x as f32 * TILE_SIZE + TILE_SIZE * 0.5,
@@ -114,6 +130,25 @@ fn tile_variant(x: u16, y: u16, variants: usize) -> usize {
     h = (h ^ (h >> 13)).wrapping_mul(1274126177);
     h ^= h >> 16;
     (h as usize) % variants
+}
+
+fn dirt_exposure_mask(world: &WorldState, x: u16, y: u16) -> usize {
+    let exposed =
+        |nx: u16, ny: u16| matches!(world.tile_at(LAYER_FOREGROUND, nx, ny), Some(TILE_AIR));
+    let mut mask = 0;
+    if y == 0 || exposed(x, y - 1) {
+        mask |= 1;
+    }
+    if x + 1 >= WORLD_WIDTH || exposed(x + 1, y) {
+        mask |= 2;
+    }
+    if y + 1 >= WORLD_HEIGHT || exposed(x, y + 1) {
+        mask |= 4;
+    }
+    if x == 0 || exposed(x - 1, y) {
+        mask |= 8;
+    }
+    mask
 }
 
 pub fn load_tile_textures(mut commands: Commands, assets: Res<AssetServer>) {
@@ -159,20 +194,15 @@ pub fn sync_tile_entities(
                 let pos = tile_world_position(x, y);
                 match tile {
                     TILE_DIRT => {
-                        let exposed = layer == LAYER_FOREGROUND
-                            && (y == 0
-                                || world.tile_at(LAYER_FOREGROUND, x, y - 1) == Some(TILE_AIR));
-                        let image = if exposed {
-                            let variant = tile_variant(x, y, DIRT_TOP_VARIANTS);
-                            textures.dirt_top[variant].clone()
+                        let mask = if layer == LAYER_FOREGROUND {
+                            dirt_exposure_mask(&world, x, y)
                         } else {
-                            let variant = tile_variant(x, y, DIRT_VARIANTS);
-                            textures.dirt[variant].clone()
+                            0
                         };
                         let entity = commands
                             .spawn((
                                 Sprite {
-                                    image,
+                                    image: textures.dirt[mask].clone(),
                                     custom_size: Some(Vec2::splat(TILE_SIZE)),
                                     color: tint,
                                     ..default()
@@ -233,6 +263,54 @@ pub fn sync_tile_entities(
                     }
                     _ => {}
                 }
+            }
+        }
+    }
+}
+
+pub fn sync_crack_overlays(
+    mut commands: Commands,
+    world: Res<WorldState>,
+    textures: Res<TileTextures>,
+    mut cracks: ResMut<CrackEntities>,
+) {
+    if cracks.initialized && cracks.seen_revision == world.damage_revision() {
+        return;
+    }
+    cracks.initialized = true;
+    cracks.seen_revision = world.damage_revision();
+    for layer in [LAYER_BACKGROUND, LAYER_FOREGROUND] {
+        for y in 0..WORLD_HEIGHT {
+            for x in 0..WORLD_WIDTH {
+                let idx = (y as usize) * (WORLD_WIDTH as usize) + x as usize;
+                let stage = world.tile_hits(layer, x, y).min(CRACK_STAGES as u16) as u8;
+                if cracks.stages[layer as usize][idx] == stage {
+                    continue;
+                }
+                cracks.stages[layer as usize][idx] = stage;
+                if let Some(old) = cracks.entities[layer as usize][idx].take() {
+                    commands.entity(old).despawn();
+                }
+                if stage == 0 {
+                    continue;
+                }
+                let pos = tile_world_position(x, y);
+                let z = if layer == LAYER_BACKGROUND {
+                    CRACK_BG_Z
+                } else {
+                    CRACK_FG_Z
+                };
+                let entity = commands
+                    .spawn((
+                        Sprite {
+                            image: textures.crack[(stage - 1) as usize].clone(),
+                            custom_size: Some(Vec2::splat(TILE_SIZE)),
+                            ..default()
+                        },
+                        Transform::from_xyz(pos.x, pos.y, z),
+                    ))
+                    .id();
+                cracks.entities[layer as usize][idx] = Some(entity);
             }
         }
     }
