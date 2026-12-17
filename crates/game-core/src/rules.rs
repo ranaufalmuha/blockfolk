@@ -310,6 +310,26 @@ mod tests {
     }
 
     #[test]
+    fn spawn_floor_below_player_is_breakable() {
+        let mut world = World::generate("BLOCKFOLK", 1).unwrap();
+        let player = PlayerState::spawn();
+        let mut inventory = Inventory::new();
+        let mut cooldown = 0;
+        assert_eq!(
+            break_block(
+                &mut world,
+                &mut inventory,
+                &player,
+                LAYER_FOREGROUND,
+                crate::SPAWN_X,
+                crate::SPAWN_Y,
+                &mut cooldown,
+            ),
+            Ok(ITEM_DIRT)
+        );
+    }
+
+    #[test]
     fn reach_uses_player_metadata_bounds() {
         let (mut world, player, mut inventory) = test_world_and_player();
         for (x, y) in [(18, 16), (22, 20), (20, 16), (20, 20), (18, 18), (22, 18)] {

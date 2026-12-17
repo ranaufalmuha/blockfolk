@@ -149,7 +149,7 @@ pub fn is_protected(x: u16, y: u16) -> bool {
     x == 0
         || x == WORLD_WIDTH - 1
         || y == WORLD_HEIGHT - 1
-        || ((MIN_SPAWN_X..=MAX_SPAWN_X).contains(&x) && (MIN_SPAWN_Y..=MAX_SPAWN_Y).contains(&y))
+        || ((MIN_SPAWN_X..=MAX_SPAWN_X).contains(&x) && (MIN_SPAWN_Y..SPAWN_Y).contains(&y))
 }
 
 fn smooth_wave(x: i32, period: i32, amplitude: i32, phase: i32) -> i32 {
@@ -259,6 +259,8 @@ mod tests {
             }
         }
         assert!(is_protected(0, 10));
+        assert!(is_protected(SPAWN_X, SPAWN_Y - 1));
+        assert!(!is_protected(SPAWN_X, SPAWN_Y));
         assert!(!is_protected(20, 20));
     }
 

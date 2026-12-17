@@ -1,5 +1,8 @@
 use bevy::prelude::*;
-use game_core::{PLAYER_METADATA, PlayerState, TileBounds};
+use game_core::{
+    PLAYER_METADATA, PLAYER_REACH_DOWN, PLAYER_REACH_SIDE, PLAYER_REACH_UP, PlayerState,
+    TileBounds, is_protected,
+};
 use game_protocol::{LAYER_FOREGROUND, WORLD_HEIGHT, WORLD_WIDTH};
 
 use crate::features::inventory::InventoryState;
@@ -7,33 +10,24 @@ use crate::features::player::PlayerView;
 use crate::features::world::{TILE_SIZE, WorldState};
 use crate::shared::audio::play_sfx;
 
-const REACH_THICKNESS: f32 = 2.0;
-const HOVER_THICKNESS: f32 = 3.0;
-const REACH_COLOR: Color = Color::srgba(0.98, 0.78, 0.32, 0.55);
-const HOVER_COLOR: Color = Color::srgba(1.0, 0.98, 0.92, 0.95);
-const HOVER_FILL_COLOR: Color = Color::srgba(1.0, 0.98, 0.92, 0.16);
+const REACH_CELL_COUNT: usize =
+    ((PLAYER_REACH_SIDE * 2 + 1) * (PLAYER_REACH_UP + PLAYER_REACH_DOWN + 1)) as usize;
+const REACH_CELL_SIZE: f32 = TILE_SIZE - 2.0;
+const REACH_CELL_COLOR: Color = Color::srgba(1.0, 0.98, 0.92, 0.0025);
+const HOVER_THICKNESS: f32 = 2.5;
+const HOVER_COLOR: Color = Color::srgba(1.0, 0.98, 0.92, 0.9);
+const HOVER_PROTECTED_COLOR: Color = Color::srgba(1.0, 0.4, 0.35, 0.85);
+const HOVER_FILL_COLOR: Color = Color::srgba(1.0, 0.98, 0.92, 0.05);
+const HOVER_PROTECTED_FILL_COLOR: Color = Color::srgba(1.0, 0.4, 0.35, 0.03);
 
-#[derive(Component, Clone, Copy)]
-pub(super) struct OverlayEdge {
-    set: OverlaySet,
-    edge: u8,
-}
+#[derive(Component)]
+pub(super) struct ReachCell(u8);
 
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub(super) enum OverlaySet {
-    Reach,
-    Hover,
-}
+#[derive(Component)]
+pub(super) struct HoverEdge(u8);
 
 #[derive(Component)]
 pub(super) struct HoverFill;
-
-#[derive(Clone, Copy)]
-struct PixelRect {
-    center: Vec2,
-    width: f32,
-    height: f32,
-}
 
 fn cursor_tile(
     windows: &Query<&Window>,
@@ -68,44 +62,33 @@ fn clamped_reach(state: &PlayerState) -> Option<TileBounds> {
     })
 }
 
-fn pixel_rect(bounds: TileBounds) -> PixelRect {
-    let left = bounds.min_x as f32 * TILE_SIZE;
-    let right = (bounds.max_x + 1) as f32 * TILE_SIZE;
-    let top = (WORLD_HEIGHT as f32 - bounds.min_y as f32) * TILE_SIZE;
-    let bottom = (WORLD_HEIGHT as f32 - (bounds.max_y + 1) as f32) * TILE_SIZE;
-    PixelRect {
-        center: Vec2::new((left + right) * 0.5, (top + bottom) * 0.5),
-        width: right - left,
-        height: top - bottom,
-    }
-}
-
-fn tile_rect(x: u16, y: u16) -> PixelRect {
-    pixel_rect(TileBounds {
-        min_x: i32::from(x),
-        max_x: i32::from(x),
-        min_y: i32::from(y),
-        max_y: i32::from(y),
-    })
+fn tile_center(x: i32, y: i32) -> Vec2 {
+    Vec2::new(
+        x as f32 * TILE_SIZE + TILE_SIZE * 0.5,
+        (WORLD_HEIGHT as f32 - 1.0 - y as f32) * TILE_SIZE + TILE_SIZE * 0.5,
+    )
 }
 
 pub(super) fn spawn_hover_edges(mut commands: Commands) {
-    for (set, color, z) in [
-        (OverlaySet::Reach, REACH_COLOR, 2.0),
-        (OverlaySet::Hover, HOVER_COLOR, 2.2),
-    ] {
-        for edge in 0..4 {
-            commands.spawn((
-                OverlayEdge { set, edge },
-                Sprite::from_color(color, Vec2::ZERO),
-                Transform::from_xyz(0.0, 0.0, z),
-                Visibility::Hidden,
-            ));
-        }
+    for index in 0..REACH_CELL_COUNT {
+        commands.spawn((
+            ReachCell(index as u8),
+            Sprite::from_color(REACH_CELL_COLOR, Vec2::splat(REACH_CELL_SIZE)),
+            Transform::from_xyz(0.0, 0.0, 0.5),
+            Visibility::Hidden,
+        ));
+    }
+    for edge in 0..4 {
+        commands.spawn((
+            HoverEdge(edge),
+            Sprite::from_color(HOVER_COLOR, Vec2::ZERO),
+            Transform::from_xyz(0.0, 0.0, 2.2),
+            Visibility::Hidden,
+        ));
     }
     commands.spawn((
         HoverFill,
-        Sprite::from_color(HOVER_FILL_COLOR, Vec2::ZERO),
+        Sprite::from_color(HOVER_FILL_COLOR, Vec2::splat(REACH_CELL_SIZE)),
         Transform::from_xyz(0.0, 0.0, 2.1),
         Visibility::Hidden,
     ));
@@ -113,9 +96,9 @@ pub(super) fn spawn_hover_edges(mut commands: Commands) {
 
 pub(super) fn despawn_hover_edges(
     mut commands: Commands,
-    edges: Query<Entity, Or<(With<OverlayEdge>, With<HoverFill>)>>,
+    entities: Query<Entity, Or<(With<ReachCell>, With<HoverEdge>, With<HoverFill>)>>,
 ) {
-    for entity in &edges {
+    for entity in &entities {
         commands.entity(entity).despawn();
     }
 }
@@ -124,59 +107,98 @@ pub(super) fn update_hover_edges(
     windows: Query<&Window>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
     player: Res<PlayerView>,
-    mut edges: Query<
-        (&OverlayEdge, &mut Sprite, &mut Transform, &mut Visibility),
-        Without<HoverFill>,
+    mut cells: Query<
+        (&ReachCell, &mut Sprite, &mut Transform, &mut Visibility),
+        (Without<HoverEdge>, Without<HoverFill>),
     >,
-    mut fills: Query<(&mut Sprite, &mut Transform, &mut Visibility), With<HoverFill>>,
+    mut edges: Query<
+        (&HoverEdge, &mut Sprite, &mut Transform, &mut Visibility),
+        (Without<ReachCell>, Without<HoverFill>),
+    >,
+    mut fills: Query<
+        (&mut Sprite, &mut Transform, &mut Visibility),
+        (With<HoverFill>, Without<ReachCell>, Without<HoverEdge>),
+    >,
 ) {
     let reach_bounds = clamped_reach(&player.state);
-    let reach_rect = reach_bounds.map(pixel_rect);
-    let hover_rect = cursor_tile(&windows, &cameras)
-        .filter(|&(x, y)| reach_bounds.is_some_and(|bounds| bounds.contains(x, y)))
-        .map(|(x, y)| tile_rect(x, y));
 
-    for (overlay, mut sprite, mut transform, mut visibility) in &mut edges {
-        let (rect, thickness) = match overlay.set {
-            OverlaySet::Reach => (reach_rect, REACH_THICKNESS),
-            OverlaySet::Hover => (hover_rect, HOVER_THICKNESS),
-        };
-        let Some(rect) = rect else {
+    for (cell, mut sprite, mut transform, mut visibility) in &mut cells {
+        let Some(bounds) = reach_bounds else {
             *visibility = Visibility::Hidden;
             continue;
         };
-        let (offset, size) = match overlay.edge {
+        let width = (bounds.max_x - bounds.min_x + 1) as usize;
+        let height = (bounds.max_y - bounds.min_y + 1) as usize;
+        let index = cell.0 as usize;
+        let row = index / width;
+        let col = index % width;
+        if row >= height {
+            *visibility = Visibility::Hidden;
+            continue;
+        }
+        let center = tile_center(bounds.min_x + col as i32, bounds.min_y + row as i32);
+        transform.translation.x = center.x;
+        transform.translation.y = center.y;
+        sprite.custom_size = Some(Vec2::splat(REACH_CELL_SIZE));
+        *visibility = Visibility::Visible;
+    }
+
+    let hover = cursor_tile(&windows, &cameras)
+        .filter(|&(x, y)| reach_bounds.is_some_and(|bounds| bounds.contains(x, y)));
+    let protected = hover.is_some_and(|(x, y)| is_protected(x, y));
+    let edge_color = if protected {
+        HOVER_PROTECTED_COLOR
+    } else {
+        HOVER_COLOR
+    };
+    let fill_color = if protected {
+        HOVER_PROTECTED_FILL_COLOR
+    } else {
+        HOVER_FILL_COLOR
+    };
+
+    for (edge, mut sprite, mut transform, mut visibility) in &mut edges {
+        let Some((tx, ty)) = hover else {
+            *visibility = Visibility::Hidden;
+            continue;
+        };
+        let center = tile_center(i32::from(tx), i32::from(ty));
+        let half = TILE_SIZE * 0.5;
+        let (offset, size) = match edge.0 {
             0 => (
-                Vec2::new(0.0, rect.height * 0.5 - thickness * 0.5),
-                Vec2::new(rect.width, thickness),
+                Vec2::new(0.0, half - HOVER_THICKNESS * 0.5),
+                Vec2::new(TILE_SIZE, HOVER_THICKNESS),
             ),
             1 => (
-                Vec2::new(0.0, -(rect.height * 0.5 - thickness * 0.5)),
-                Vec2::new(rect.width, thickness),
+                Vec2::new(0.0, -(half - HOVER_THICKNESS * 0.5)),
+                Vec2::new(TILE_SIZE, HOVER_THICKNESS),
             ),
             2 => (
-                Vec2::new(-(rect.width * 0.5 - thickness * 0.5), 0.0),
-                Vec2::new(thickness, rect.height),
+                Vec2::new(-(half - HOVER_THICKNESS * 0.5), 0.0),
+                Vec2::new(HOVER_THICKNESS, TILE_SIZE),
             ),
             _ => (
-                Vec2::new(rect.width * 0.5 - thickness * 0.5, 0.0),
-                Vec2::new(thickness, rect.height),
+                Vec2::new(half - HOVER_THICKNESS * 0.5, 0.0),
+                Vec2::new(HOVER_THICKNESS, TILE_SIZE),
             ),
         };
-        transform.translation.x = rect.center.x + offset.x;
-        transform.translation.y = rect.center.y + offset.y;
+        transform.translation.x = center.x + offset.x;
+        transform.translation.y = center.y + offset.y;
+        sprite.color = edge_color;
         sprite.custom_size = Some(size);
         *visibility = Visibility::Visible;
     }
 
     for (mut sprite, mut transform, mut visibility) in &mut fills {
-        let Some(rect) = hover_rect else {
+        let Some((tx, ty)) = hover else {
             *visibility = Visibility::Hidden;
             continue;
         };
-        transform.translation.x = rect.center.x;
-        transform.translation.y = rect.center.y;
-        sprite.custom_size = Some(Vec2::new(rect.width, rect.height));
+        let center = tile_center(i32::from(tx), i32::from(ty));
+        transform.translation.x = center.x;
+        transform.translation.y = center.y;
+        sprite.color = fill_color;
+        sprite.custom_size = Some(Vec2::splat(REACH_CELL_SIZE));
         *visibility = Visibility::Visible;
     }
 }
