@@ -18,11 +18,13 @@ const TEXT_MAIN: Color = Color::srgb(0.94, 0.96, 1.0);
 const TEXT_MUTED: Color = Color::srgb(0.6, 0.68, 0.82);
 const CARD_BG: Color = Color::srgba(0.08, 0.12, 0.21, 0.94);
 const CARD_BORDER: Color = Color::srgb(0.24, 0.33, 0.52);
+const SECONDARY_BG: Color = Color::srgba(0.16, 0.2, 0.32, 0.7);
 
 #[derive(States, Default, Debug, Clone, PartialEq, Eq, Hash)]
 pub enum AppState {
     #[default]
     Menu,
+    SearchWorld,
     InWorld,
 }
 
@@ -35,16 +37,41 @@ impl Default for PreviewWorldName {
     }
 }
 
+#[derive(Resource, Default, Clone, Copy, PartialEq, Eq)]
+enum MenuPanel {
+    #[default]
+    None,
+    Options,
+    About,
+}
+
 #[derive(Component)]
 struct MenuRoot;
 
 #[derive(Component)]
+struct SearchRoot;
+
+#[derive(Component)]
 struct MenuText;
+
+#[derive(Component)]
+struct InfoPanel;
+
+#[derive(Component)]
+struct PanelTitle;
+
+#[derive(Component)]
+struct PanelBody;
 
 #[derive(Component, Clone, Copy)]
 enum MenuButton {
+    PlayOnline,
+    Options,
+    About,
+    Login,
     Enter,
-    Exit,
+    Back,
+    ClosePanel,
 }
 
 #[derive(Component)]
@@ -56,14 +83,21 @@ impl Plugin for NavigatorPlugin {
     fn build(&self, app: &mut App) {
         app.init_state::<AppState>()
             .init_resource::<PreviewWorldName>()
+            .init_resource::<MenuPanel>()
             .add_observer(on_menu_button)
             .add_systems(OnEnter(AppState::Menu), spawn_menu)
             .add_systems(OnExit(AppState::Menu), despawn_menu)
+            .add_systems(OnEnter(AppState::SearchWorld), spawn_search)
+            .add_systems(OnExit(AppState::SearchWorld), despawn_search)
             .add_systems(OnEnter(AppState::InWorld), enter_world)
             .add_systems(OnExit(AppState::InWorld), leave_world)
             .add_systems(
                 Update,
-                (menu_input, update_menu_text).run_if(in_state(AppState::Menu)),
+                (menu_input, sync_info_panel).run_if(in_state(AppState::Menu)),
+            )
+            .add_systems(
+                Update,
+                (search_input, update_search_text).run_if(in_state(AppState::SearchWorld)),
             )
             .add_systems(Update, world_controls.run_if(in_state(AppState::InWorld)));
     }
@@ -79,6 +113,59 @@ fn text_style(size: f32, color: Color) -> (TextFont, TextColor) {
     )
 }
 
+fn screen_gradient() -> BackgroundGradient {
+    BackgroundGradient::from(LinearGradient::to_bottom(vec![
+        ColorStop::auto(Color::srgb(0.04, 0.07, 0.14)),
+        ColorStop::auto(Color::srgb(0.08, 0.12, 0.22)),
+        ColorStop::auto(Color::srgb(0.05, 0.07, 0.13)),
+    ]))
+}
+
+fn button_style(primary: bool, width: Val) -> (Node, BackgroundColor, BorderColor) {
+    let (bg, border) = if primary {
+        (ACCENT, ACCENT)
+    } else {
+        (SECONDARY_BG, CARD_BORDER)
+    };
+    (
+        Node {
+            width,
+            padding: UiRect::axes(Val::Px(20.0), Val::Px(15.0)),
+            justify_content: JustifyContent::Center,
+            align_items: AlignItems::Center,
+            border: UiRect::all(Val::Px(1.0)),
+            border_radius: BorderRadius::all(Val::Px(12.0)),
+            ..default()
+        },
+        BackgroundColor(bg),
+        BorderColor::all(border),
+    )
+}
+
+fn button_label(primary: bool, text: &'static str, size: f32) -> (Text, TextFont, TextColor) {
+    let color = if primary {
+        Color::srgb(0.06, 0.08, 0.14)
+    } else {
+        TEXT_MAIN
+    };
+    let (font, text_color) = text_style(size, color);
+    (Text::new(text), font, text_color)
+}
+
+fn panel_text(panel: MenuPanel) -> (&'static str, &'static str) {
+    match panel {
+        MenuPanel::Options => (
+            "OPTIONS",
+            "CONTROLS\n\nWASD / Arrows   Move\nSpace   Jump\nLMB   Break block\nRMB   Place block\n1-9   Select hotbar slot\nR   Reset local world\nEsc   Back\n\nAudio plays through browser WebAudio.",
+        ),
+        MenuPanel::About => (
+            "ABOUT",
+            "BLOCKFOLK\n\nBuild. Farm. Trade. Own your world.\n\nOffline preview: local test items only, 1 block tall player, 2-tile reach and procedural worlds.\n\nNot connected to Solana yet.",
+        ),
+        MenuPanel::None => ("", ""),
+    }
+}
+
 fn spawn_menu(mut commands: Commands) {
     commands
         .spawn((
@@ -92,20 +179,215 @@ fn spawn_menu(mut commands: Commands) {
                 align_items: AlignItems::Center,
                 ..default()
             },
-            BackgroundGradient::from(LinearGradient::to_bottom(vec![
-                ColorStop::auto(Color::srgb(0.04, 0.07, 0.14)),
-                ColorStop::auto(Color::srgb(0.08, 0.12, 0.22)),
-                ColorStop::auto(Color::srgb(0.05, 0.07, 0.13)),
-            ])),
+            screen_gradient(),
+            GlobalZIndex(10),
+        ))
+        .with_children(|root| {
+            root.spawn(Node {
+                position_type: PositionType::Absolute,
+                top: Val::Px(22.0),
+                right: Val::Px(26.0),
+                ..default()
+            })
+            .with_children(|slot| {
+                slot.spawn((
+                    Button,
+                    MenuButton::Login,
+                    Node {
+                        padding: UiRect::axes(Val::Px(22.0), Val::Px(9.0)),
+                        justify_content: JustifyContent::Center,
+                        align_items: AlignItems::Center,
+                        border: UiRect::all(Val::Px(1.0)),
+                        border_radius: BorderRadius::all(Val::Px(20.0)),
+                        ..default()
+                    },
+                    BackgroundColor(SECONDARY_BG),
+                    BorderColor::all(CARD_BORDER),
+                ))
+                .with_child(button_label(false, "LOGIN", 14.0));
+            });
+
+            root.spawn(Node {
+                width: Val::Px(430.0),
+                max_width: Val::Percent(90.0),
+                flex_direction: FlexDirection::Column,
+                align_items: AlignItems::Center,
+                row_gap: Val::Px(14.0),
+                ..default()
+            })
+            .with_children(|center| {
+                center.spawn((
+                    Text::new("OFFLINE PREVIEW  |  LOCAL ONLY"),
+                    text_style(12.0, ACCENT),
+                ));
+                center.spawn((
+                    Text::new("BLOCKFOLK"),
+                    text_style(76.0, TEXT_MAIN),
+                    TextShadow {
+                        offset: Vec2::new(0.0, 4.0),
+                        color: Color::srgba(0.0, 0.0, 0.0, 0.55),
+                    },
+                ));
+                center.spawn((
+                    Text::new("Build. Farm. Trade. Own your world."),
+                    text_style(17.0, TEXT_MUTED),
+                ));
+                center.spawn((
+                    Node {
+                        width: Val::Px(280.0),
+                        height: Val::Px(1.0),
+                        margin: UiRect::vertical(Val::Px(8.0)),
+                        ..default()
+                    },
+                    BackgroundColor(Color::srgba(0.4, 0.5, 0.7, 0.28)),
+                ));
+
+                center
+                    .spawn((
+                        Button,
+                        MenuButton::PlayOnline,
+                        button_style(true, Val::Percent(100.0)),
+                    ))
+                    .with_child(button_label(true, "PLAY ONLINE", 20.0));
+                center
+                    .spawn((
+                        Button,
+                        MenuButton::Options,
+                        button_style(false, Val::Percent(100.0)),
+                    ))
+                    .with_child(button_label(false, "OPTIONS", 18.0));
+                center
+                    .spawn((
+                        Button,
+                        MenuButton::About,
+                        button_style(false, Val::Percent(100.0)),
+                    ))
+                    .with_child(button_label(false, "ABOUT", 18.0));
+
+                center.spawn((
+                    Text::new("Local test items only  |  Not connected to Solana"),
+                    text_style(11.0, Color::srgba(0.6, 0.68, 0.82, 0.7)),
+                ));
+            });
+
+            root.spawn((
+                InfoPanel,
+                Visibility::Hidden,
+                Node {
+                    position_type: PositionType::Absolute,
+                    width: Val::Percent(100.0),
+                    height: Val::Percent(100.0),
+                    justify_content: JustifyContent::Center,
+                    align_items: AlignItems::Center,
+                    ..default()
+                },
+                BackgroundColor(Color::srgba(0.02, 0.03, 0.06, 0.65)),
+                GlobalZIndex(20),
+            ))
+            .with_children(|overlay| {
+                overlay
+                    .spawn((
+                        Node {
+                            width: Val::Px(520.0),
+                            max_width: Val::Percent(90.0),
+                            flex_direction: FlexDirection::Column,
+                            align_items: AlignItems::FlexStart,
+                            row_gap: Val::Px(16.0),
+                            padding: UiRect::axes(Val::Px(34.0), Val::Px(28.0)),
+                            border: UiRect::all(Val::Px(1.0)),
+                            border_radius: BorderRadius::all(Val::Px(18.0)),
+                            ..default()
+                        },
+                        BackgroundColor(CARD_BG),
+                        BorderColor::all(CARD_BORDER),
+                    ))
+                    .with_children(|card| {
+                        card.spawn((Text::new(""), text_style(32.0, ACCENT), PanelTitle));
+                        card.spawn((Text::new(""), text_style(14.0, TEXT_MAIN), PanelBody));
+                        card.spawn((
+                            Button,
+                            MenuButton::ClosePanel,
+                            button_style(false, Val::Px(140.0)),
+                        ))
+                        .with_child(button_label(false, "CLOSE", 15.0));
+                    });
+            });
+        });
+}
+
+fn despawn_menu(
+    mut commands: Commands,
+    roots: Query<Entity, With<MenuRoot>>,
+    mut panel: ResMut<MenuPanel>,
+) {
+    panel.set_if_neq(MenuPanel::None);
+    for entity in &roots {
+        commands.entity(entity).despawn();
+    }
+}
+
+fn menu_input(
+    keys: Res<ButtonInput<KeyCode>>,
+    mut panel: ResMut<MenuPanel>,
+    mut exit: MessageWriter<AppExit>,
+) {
+    if keys.just_pressed(KeyCode::Escape) {
+        if *panel == MenuPanel::None {
+            exit.write(AppExit::Success);
+        } else {
+            panel.set_if_neq(MenuPanel::None);
+        }
+    }
+}
+
+fn sync_info_panel(
+    panel: Res<MenuPanel>,
+    mut roots: Query<&mut Visibility, With<InfoPanel>>,
+    mut titles: Query<&mut Text, (With<PanelTitle>, Without<PanelBody>)>,
+    mut bodies: Query<&mut Text, (With<PanelBody>, Without<PanelTitle>)>,
+) {
+    if !panel.is_changed() {
+        return;
+    }
+    let (title, body) = panel_text(*panel);
+    for mut visibility in &mut roots {
+        *visibility = if *panel == MenuPanel::None {
+            Visibility::Hidden
+        } else {
+            Visibility::Visible
+        };
+    }
+    for mut text in &mut titles {
+        text.0 = title.into();
+    }
+    for mut text in &mut bodies {
+        text.0 = body.into();
+    }
+}
+
+fn spawn_search(mut commands: Commands, name: Res<PreviewWorldName>) {
+    commands
+        .spawn((
+            SearchRoot,
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                height: Val::Percent(100.0),
+                flex_direction: FlexDirection::Column,
+                justify_content: JustifyContent::Center,
+                align_items: AlignItems::Center,
+                ..default()
+            },
+            screen_gradient(),
             GlobalZIndex(10),
         ))
         .with_children(|root| {
             root.spawn((
                 Node {
                     flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
+                    align_items: AlignItems::Stretch,
                     row_gap: Val::Px(14.0),
-                    padding: UiRect::axes(Val::Px(40.0), Val::Px(32.0)),
+                    padding: UiRect::axes(Val::Px(38.0), Val::Px(34.0)),
                     width: Val::Px(640.0),
                     max_width: Val::Percent(92.0),
                     border: UiRect::all(Val::Px(1.0)),
@@ -123,32 +405,20 @@ fn spawn_menu(mut commands: Commands) {
                 ),
             ))
             .with_children(|card| {
+                card.spawn((Text::new("SEARCH WORLD"), text_style(42.0, TEXT_MAIN)));
                 card.spawn((
-                    Text::new("OFFLINE PREVIEW  |  LOCAL ONLY"),
-                    text_style(12.0, ACCENT),
-                ));
-                card.spawn((
-                    Text::new("BLOCKFOLK"),
-                    text_style(72.0, TEXT_MAIN),
-                    TextShadow {
-                        offset: Vec2::new(0.0, 4.0),
-                        color: Color::srgba(0.0, 0.0, 0.0, 0.55),
-                    },
-                ));
-                card.spawn((
-                    Text::new("Build. Farm. Trade. Own your world."),
-                    text_style(17.0, TEXT_MUTED),
+                    Text::new("Find a world by name"),
+                    text_style(15.0, TEXT_MUTED),
                 ));
                 card.spawn((
                     Node {
                         width: Val::Percent(100.0),
                         height: Val::Px(1.0),
-                        margin: UiRect::vertical(Val::Px(8.0)),
+                        margin: UiRect::vertical(Val::Px(4.0)),
                         ..default()
                     },
                     BackgroundColor(Color::srgba(0.4, 0.5, 0.7, 0.25)),
                 ));
-
                 card.spawn((Text::new("WORLD NAME"), text_style(12.0, TEXT_MUTED)));
                 card.spawn((
                     Node {
@@ -164,12 +434,12 @@ fn spawn_menu(mut commands: Commands) {
                     BorderColor::all(Color::srgb(0.35, 0.46, 0.68)),
                 ))
                 .with_child((
-                    Text::new(menu_name(&PreviewWorldName::default().0)),
+                    Text::new(menu_name(&name.0)),
                     text_style(26.0, ACCENT),
                     MenuText,
                 ));
                 card.spawn((
-                    Text::new("Type A-Z / 0-9 to rename  |  Backspace to delete"),
+                    Text::new("Type A-Z / 0-9 to search  |  Backspace to delete"),
                     text_style(12.0, TEXT_MUTED),
                 ));
 
@@ -188,65 +458,35 @@ fn spawn_menu(mut commands: Commands) {
                             padding: UiRect::axes(Val::Px(20.0), Val::Px(15.0)),
                             justify_content: JustifyContent::Center,
                             align_items: AlignItems::Center,
-                            border_radius: BorderRadius::all(Val::Px(12.0)),
-                            ..default()
-                        },
-                        BackgroundColor(ACCENT),
-                    ))
-                    .with_child((
-                        Text::new("ENTER WORLD  >  Enter"),
-                        text_style(17.0, Color::srgb(0.06, 0.08, 0.14)),
-                    ));
-                    row.spawn((
-                        Button,
-                        MenuButton::Exit,
-                        Node {
-                            padding: UiRect::axes(Val::Px(20.0), Val::Px(15.0)),
-                            justify_content: JustifyContent::Center,
-                            align_items: AlignItems::Center,
                             border: UiRect::all(Val::Px(1.0)),
                             border_radius: BorderRadius::all(Val::Px(12.0)),
                             ..default()
                         },
-                        BackgroundColor(Color::srgba(0.16, 0.2, 0.32, 0.7)),
-                        BorderColor::all(CARD_BORDER),
+                        BackgroundColor(ACCENT),
+                        BorderColor::all(ACCENT),
                     ))
-                    .with_child((Text::new("EXIT  |  Esc"), text_style(16.0, TEXT_MAIN)));
+                    .with_child(button_label(
+                        true,
+                        "ENTER WORLD  >  Enter",
+                        17.0,
+                    ));
+                    row.spawn((
+                        Button,
+                        MenuButton::Back,
+                        button_style(false, Val::Px(160.0)),
+                    ))
+                    .with_child(button_label(false, "BACK  |  Esc", 16.0));
                 });
 
-                card.spawn((Node {
-                    width: Val::Percent(100.0),
-                    flex_direction: FlexDirection::Column,
-                    align_items: AlignItems::Center,
-                    row_gap: Val::Px(6.0),
-                    margin: UiRect::top(Val::Px(10.0)),
-                    ..default()
-                },))
-                    .with_children(|col| {
-                        for hints in [
-                            ["WASD / Arrows  Move", "Space  Jump", "LMB  Break"],
-                            ["RMB  Place", "1-9  Hotbar", "R  Reset"],
-                        ] {
-                            col.spawn(Node {
-                                column_gap: Val::Px(24.0),
-                                ..default()
-                            })
-                            .with_children(|row| {
-                                for hint in hints {
-                                    row.spawn((Text::new(hint), text_style(12.0, TEXT_MUTED)));
-                                }
-                            });
-                        }
-                    });
                 card.spawn((
-                    Text::new("Local test items only  |  Not connected to Solana"),
+                    Text::new("Local preview only  |  Not connected to Solana"),
                     text_style(11.0, Color::srgba(0.6, 0.68, 0.82, 0.7)),
                 ));
             });
         });
 }
 
-fn despawn_menu(mut commands: Commands, roots: Query<Entity, With<MenuRoot>>) {
+fn despawn_search(mut commands: Commands, roots: Query<Entity, With<SearchRoot>>) {
     for entity in &roots {
         commands.entity(entity).despawn();
     }
@@ -256,7 +496,7 @@ fn menu_name(name: &str) -> String {
     format!("{name}_")
 }
 
-fn update_menu_text(name: Res<PreviewWorldName>, mut texts: Query<&mut Text, With<MenuText>>) {
+fn update_search_text(name: Res<PreviewWorldName>, mut texts: Query<&mut Text, With<MenuText>>) {
     if !name.is_changed() {
         return;
     }
@@ -266,12 +506,11 @@ fn update_menu_text(name: Res<PreviewWorldName>, mut texts: Query<&mut Text, Wit
     }
 }
 
-fn menu_input(
+fn search_input(
     keys: Res<ButtonInput<KeyCode>>,
     mut keyboard: MessageReader<KeyboardInput>,
     mut name: ResMut<PreviewWorldName>,
     mut next_state: ResMut<NextState<AppState>>,
-    mut exit: MessageWriter<AppExit>,
 ) {
     let mut typed = false;
     for event in keyboard.read() {
@@ -301,7 +540,8 @@ fn menu_input(
         next_state.set(AppState::InWorld);
     }
     if keys.just_pressed(KeyCode::Escape) {
-        exit.write(AppExit::Success);
+        play_sfx("type");
+        next_state.set(AppState::Menu);
     }
 }
 
@@ -309,21 +549,36 @@ fn on_menu_button(
     activate: On<Activate>,
     buttons: Query<&MenuButton>,
     name: Res<PreviewWorldName>,
+    mut panel: ResMut<MenuPanel>,
     mut next_state: ResMut<NextState<AppState>>,
-    mut exit: MessageWriter<AppExit>,
 ) {
     let Ok(button) = buttons.get(activate.entity) else {
         return;
     };
     match *button {
+        MenuButton::PlayOnline => {
+            play_sfx("confirm");
+            next_state.set(AppState::SearchWorld);
+        }
+        MenuButton::Options => {
+            panel.set_if_neq(MenuPanel::Options);
+        }
+        MenuButton::About => {
+            panel.set_if_neq(MenuPanel::About);
+        }
+        MenuButton::ClosePanel => {
+            panel.set_if_neq(MenuPanel::None);
+        }
+        MenuButton::Login => {}
+        MenuButton::Back => {
+            play_sfx("type");
+            next_state.set(AppState::Menu);
+        }
         MenuButton::Enter if WorldName::parse(&name.0).is_ok() => {
             play_sfx("confirm");
             next_state.set(AppState::InWorld);
         }
-        MenuButton::Exit => {
-            exit.write(AppExit::Success);
-        }
-        _ => {}
+        MenuButton::Enter => {}
     }
 }
 
@@ -361,7 +616,7 @@ fn enter_world(
         ))
         .with_child((
             Text::new(format!(
-                "{}  |  OFFLINE PREVIEW  |  WASD/Arrows move  |  Space jump  |  LMB break  |  RMB place  |  1-9 hotbar  |  R reset  |  Esc menu",
+                "{}  |  OFFLINE PREVIEW  |  WASD/Arrows move  |  Space jump  |  LMB break  |  RMB place  |  1-9 hotbar  |  R reset  |  Esc search",
                 name.0
             )),
             text_style(13.0, TEXT_MAIN),
@@ -383,7 +638,7 @@ fn world_controls(
     mut inventory: ResMut<InventoryState>,
 ) {
     if keys.just_pressed(KeyCode::Escape) {
-        next_state.set(AppState::Menu);
+        next_state.set(AppState::SearchWorld);
     }
     if keys.just_pressed(KeyCode::KeyR) {
         reset_offline_state(&mut world, &mut player, &mut inventory, &name.0);
