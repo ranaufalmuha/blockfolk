@@ -30,3 +30,11 @@ bevy = { version = "=0.20.1", default-features = false, features = [
 game-core = { path = "crates/game-core" }
 game-protocol = { path = "crates/game-protocol" }
 pinocchio = "=0.12.0"
+
+# Web build ships this wasm to the browser: optimize for size.
+[profile.release]
+opt-level = "s"
+lto = true
+codegen-units = 1
+panic = "abort"
+strip = true

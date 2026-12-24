@@ -7,7 +7,7 @@ HOST="${HOST:-0.0.0.0}"
 
 if [[ ! -f "$ROOT/web/dist/index.html" ]]; then
   echo "web/dist missing; building with Trunk..." >&2
-  (cd "$ROOT" && trunk build)
+  (cd "$ROOT" && trunk build --release)
 fi
 
 echo "Blockfolk offline preview:"

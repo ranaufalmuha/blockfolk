@@ -5,7 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <title>Blockfolk — Offline Preview</title>
     <link rel="icon" href="data:," />
-    <link data-trunk rel="rust" href="../apps/game" data-bin="blockfolk-game" />
+    <link data-trunk rel="rust" href="../apps/game" data-bin="blockfolk-game" data-wasm-opt="0" />
     <link data-trunk rel="copy-dir" href="../apps/game/assets" />
     <script>
       // Original WAV assets, played through WebAudio in the browser shell.
@@ -106,17 +106,24 @@
       window.addEventListener("error", (event) => {
         const el = document.getElementById("status");
         if (el) {
-          el.style.display = "block";
           el.textContent = "ERROR: " + (event.message || event.error || "unknown error");
         }
+        document.getElementById("loading")?.classList.add("failed");
       });
       window.addEventListener("unhandledrejection", (event) => {
         const el = document.getElementById("status");
         if (el) {
-          el.style.display = "block";
           el.textContent = "ERROR: " + (event.reason?.message || event.reason || "load failed");
         }
+        document.getElementById("loading")?.classList.add("failed");
       });
+      // Called by Bevy once the menu is on screen; falls back to Trunk started + paint.
+      window.blockfolkReady = () => {
+        const overlay = document.getElementById("loading");
+        if (!overlay) return;
+        overlay.classList.add("done");
+        setTimeout(() => overlay.remove(), 250);
+      };
       document.addEventListener("DOMContentLoaded", () => {
         const el = document.getElementById("status");
         const probe = document.createElement("canvas");
@@ -124,7 +131,8 @@
           if (el) el.textContent = "WebGL2 tidak tersedia — enable hardware acceleration atau pakai Chrome/Firefox terbaru.";
         }
         window.addEventListener("TrunkApplicationStarted", () => {
-          if (el) el.style.display = "none";
+          requestAnimationFrame(() => requestAnimationFrame(() => window.blockfolkReady()));
+          setTimeout(() => window.blockfolkReady(), 8000);
         });
         document.getElementById("bevy")?.addEventListener("contextmenu", (event) => event.preventDefault());
       });
@@ -132,11 +140,47 @@
     <style>
       html, body { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #0a0f1c; overscroll-behavior: none; }
       #bevy { position: fixed; inset: 0; display: block; width: 100vw; height: 100vh; outline: none; }
-      #status { position: fixed; left: 8px; bottom: 8px; color: #d8e0ee; font: 12px monospace; opacity: .8; white-space: pre-wrap; pointer-events: none; }
+      #loading {
+        position: fixed; inset: 0; z-index: 100; display: flex; flex-direction: column;
+        align-items: center; justify-content: center; gap: 18px; overflow: hidden;
+        background: linear-gradient(#2c6fd6 0%, #56b0f2 55%, #8fd4ff 100%);
+        font-family: "Courier New", ui-monospace, monospace; color: #fff7dc;
+        image-rendering: pixelated; transition: opacity .25s ease; user-select: none;
+      }
+      #loading.done { opacity: 0; pointer-events: none; }
+      #loading::before {
+        content: ""; position: absolute; inset: -50% -10% auto -10%; height: 70%;
+        background: radial-gradient(closest-side, rgba(255,255,255,.35), rgba(255,255,255,0));
+      }
+      #loading h1 {
+        position: relative; margin: 0; font-size: clamp(42px, 9vw, 92px); letter-spacing: 4px;
+        color: #ffdf61; -webkit-text-stroke: 2px #4a2408;
+        text-shadow: 0 6px 0 rgba(40, 18, 6, .85);
+      }
+      #loading .tag { position: relative; font-size: 13px; letter-spacing: 2px; color: #fff2c4; text-shadow: 0 2px 0 rgba(20,10,4,.6); }
+      #loading .bar {
+        position: relative; width: min(360px, 80vw); height: 22px; padding: 3px;
+        background: #3a2110; border: 3px solid #7a4a22; box-shadow: 0 4px 0 rgba(20,10,4,.55), inset 0 0 0 2px #231208;
+      }
+      #loading .bar-fill {
+        width: 38%; height: 100%;
+        background: repeating-linear-gradient(90deg, #ffe066 0 12px, #ffc93c 12px 24px);
+        box-shadow: inset 0 -3px 0 rgba(140, 80, 10, .45);
+        animation: load-slide 1.1s ease-in-out infinite alternate;
+      }
+      @keyframes load-slide { from { margin-left: 0; } to { margin-left: 62%; } }
+      #loading.failed .bar-fill { animation: none; background: #e05a4a; width: 100%; }
+      #status { position: relative; max-width: 80vw; text-align: center; font-size: 14px; letter-spacing: 1px; color: #fff7dc; text-shadow: 0 2px 0 rgba(20,10,4,.7); white-space: pre-wrap; }
+      #loading.failed #status { color: #ffd0c8; }
     </style>
   </head>
   <body>
     <canvas id="bevy" tabindex="0"></canvas>
-    <div id="status">Loading Blockfolk...</div>
+    <div id="loading">
+      <div class="tag">OFFLINE PREVIEW &nbsp;|&nbsp; BUILD. FARM. TRADE.</div>
+      <h1>BLOCKFOLK</h1>
+      <div class="bar"><div class="bar-fill"></div></div>
+      <div id="status">Loading Blockfolk...</div>
+    </div>
   </body>
 </html>

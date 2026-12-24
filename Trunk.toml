@@ -2,3 +2,4 @@
 target = "web/index.html"
 dist = "web/dist"
 public_url = "/"
+release = true

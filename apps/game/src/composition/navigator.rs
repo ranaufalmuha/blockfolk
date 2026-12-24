@@ -230,6 +230,8 @@ fn panel_text(panel: MenuPanel) -> (&'static str, &'static str) {
 }
 
 fn spawn_menu(mut commands: Commands, assets: Res<AssetServer>) {
+    #[cfg(target_arch = "wasm32")]
+    let _ = js_sys::eval("window.blockfolkReady && window.blockfolkReady()");
     commands
         .spawn((
             MenuRoot,
