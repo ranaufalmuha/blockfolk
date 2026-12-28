@@ -9,7 +9,8 @@ use game_core::{
     seed_metadata,
 };
 use game_protocol::{
-    ITEM_DIRT, ITEM_DIRT_SEED, ITEM_LAVA, ITEM_ROCK, LAYER_FOREGROUND, WORLD_HEIGHT, WORLD_WIDTH,
+    ITEM_DIRT, ITEM_DIRT_SEED, ITEM_LAVA, ITEM_ROCK, LAYER_BACKGROUND, LAYER_FOREGROUND, TILE_AIR,
+    WORLD_HEIGHT, WORLD_WIDTH,
 };
 
 use crate::features::inventory::{DIRT_SEED_TEXTURE, InventoryState};
@@ -328,7 +329,7 @@ pub(super) fn update_hover_edges(
 fn error_message(error: ActionError, breaking: bool) -> &'static str {
     match error {
         ActionError::OutOfBounds | ActionError::InvalidLayer => "Can't build there",
-        ActionError::Protected => "Spawn platform is protected",
+        ActionError::Protected => "Door and bedrock can't be broken",
         ActionError::Empty => {
             if breaking {
                 "Nothing to break"
@@ -342,8 +343,8 @@ fn error_message(error: ActionError, breaking: bool) -> &'static str {
         ActionError::NoItem => "Select an item in the hotbar",
         ActionError::Collision => "You're standing there",
         ActionError::NotSeed => "Select Dirt Seed to plant",
-        ActionError::Occupied => "Tile is occupied",
-        ActionError::NotGrounded => "Plant needs Dirt directly below",
+        ActionError::Occupied => "Tile is occupied or blocked",
+        ActionError::NotGrounded => "Plant needs background Dirt below",
         ActionError::Inventory(_) => "Inventory is full",
     }
 }
@@ -390,9 +391,8 @@ pub fn handle_block_actions(
     mut commands: Commands,
     mut toast: ResMut<ActionToast>,
 ) {
-    let break_click = mouse.just_pressed(MouseButton::Left);
-    let place_click = mouse.just_pressed(MouseButton::Right);
-    if !break_click && !place_click {
+    let use_click = mouse.just_pressed(MouseButton::Left) || mouse.just_pressed(MouseButton::Right);
+    if !use_click {
         return;
     }
     if cursor_over_ui(hover_map.as_deref(), &buttons) {
@@ -401,8 +401,15 @@ pub fn handle_block_actions(
     let Some((tx, ty)) = cursor_tile(&windows, &cameras) else {
         return;
     };
-    if break_click {
-        let result = world.hit_block_at(&player.state, LAYER_FOREGROUND, tx, ty);
+    if inventory.hand_active() {
+        // Hand targets foreground first, then background when the foreground is empty.
+        let foreground = world.tile_at(LAYER_FOREGROUND, tx, ty).unwrap_or(TILE_AIR);
+        let target_layer = if foreground == TILE_AIR {
+            LAYER_BACKGROUND
+        } else {
+            LAYER_FOREGROUND
+        };
+        let result = world.hit_block_at(&player.state, target_layer, tx, ty);
         if let Err(error) = result {
             flash_toast(&mut toast, error_message(error, true));
         }

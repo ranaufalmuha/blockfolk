@@ -14,10 +14,12 @@ const DIRT_ICON: &str = "textures/features/world/dirt_mask_0.png";
 const ROCK_ICON: &str = "textures/features/world/rock_0.png";
 const LAVA_ICON: &str = "textures/features/world/lava_0.png";
 const UI_PANEL_WOOD: &str = "textures/shared/ui_panel_wood.png";
+const HAND_ICON: &str = "textures/features/inventory/hand.png";
 
 #[derive(Resource)]
 pub struct InventoryState {
     inventory: Inventory,
+    hand_active: bool,
 }
 
 impl Default for InventoryState {
@@ -27,7 +29,10 @@ impl Default for InventoryState {
         let _ = inventory.add(ITEM_ROCK, 24);
         let _ = inventory.add(ITEM_LAVA, 12);
         let _ = inventory.add(ITEM_DIRT_SEED, 5);
-        Self { inventory }
+        Self {
+            inventory,
+            hand_active: true,
+        }
     }
 }
 
@@ -48,8 +53,18 @@ impl InventoryState {
         self.inventory.selected_stack()
     }
 
+    pub fn hand_active(&self) -> bool {
+        self.hand_active
+    }
+
+    pub fn select_hand(&mut self) {
+        self.hand_active = true;
+    }
+
     pub fn select(&mut self, slot: usize) -> Result<(), InventoryError> {
-        self.inventory.select(slot)
+        self.inventory.select(slot)?;
+        self.hand_active = false;
+        Ok(())
     }
 }
 
@@ -114,6 +129,7 @@ fn spawn_hotbar(mut commands: Commands, assets: Res<AssetServer>) {
         lava: assets.load(LAVA_ICON),
         seed: assets.load(DIRT_SEED_TEXTURE),
     });
+    let hand_icon = assets.load(HAND_ICON);
 
     commands
         .spawn((
@@ -183,6 +199,56 @@ fn spawn_hotbar(mut commands: Commands, assets: Res<AssetServer>) {
                             ..default()
                         })
                         .with_children(|row| {
+                            row.spawn((
+                                HotbarSlot(INVENTORY_SLOTS),
+                                Button,
+                                Node {
+                                    width: Val::Px(54.0),
+                                    height: Val::Px(54.0),
+                                    justify_content: JustifyContent::Center,
+                                    align_items: AlignItems::Center,
+                                    border: UiRect::all(Val::Px(3.0)),
+                                    border_radius: BorderRadius::all(Val::Px(2.0)),
+                                    ..default()
+                                },
+                                BackgroundColor(Color::srgba(0.18, 0.1, 0.05, 0.92)),
+                                BorderColor::all(Color::srgb(0.32, 0.18, 0.09)),
+                                BoxShadow::new(
+                                    Color::srgba(0.02, 0.01, 0.0, 0.6),
+                                    Val::Px(2.0),
+                                    Val::Px(3.0),
+                                    Val::Px(0.0),
+                                    Val::Px(0.0),
+                                ),
+                                UiTransform::default(),
+                            ))
+                            .with_children(|cell| {
+                                cell.spawn((
+                                    ImageNode {
+                                        image: hand_icon.clone(),
+                                        ..default()
+                                    },
+                                    Node {
+                                        width: Val::Px(36.0),
+                                        height: Val::Px(36.0),
+                                        ..default()
+                                    },
+                                ));
+                                cell.spawn((
+                                    Text::new("USE"),
+                                    TextFont {
+                                        font_size: FontSize::Px(8.0),
+                                        ..default()
+                                    },
+                                    TextColor(Color::srgba(1.0, 0.94, 0.78, 0.65)),
+                                    Node {
+                                        position_type: PositionType::Absolute,
+                                        left: Val::Px(3.0),
+                                        bottom: Val::Px(1.0),
+                                        ..default()
+                                    },
+                                ));
+                            });
                             for slot in 0..INVENTORY_SLOTS {
                                 row.spawn((
                                     HotbarSlot(slot),
@@ -264,7 +330,11 @@ fn on_hotbar_click(
     mut inventory: ResMut<InventoryState>,
 ) {
     if let Ok(slot) = slots.get(activate.entity) {
-        let _ = inventory.select(slot.0);
+        if slot.0 >= INVENTORY_SLOTS {
+            inventory.select_hand();
+        } else {
+            let _ = inventory.select(slot.0);
+        }
     }
 }
 
@@ -285,6 +355,9 @@ fn select_hotbar(keys: Res<ButtonInput<KeyCode>>, mut inventory: ResMut<Inventor
             let _ = inventory.select(slot);
         }
     }
+    if keys.just_pressed(KeyCode::Digit0) || keys.just_pressed(KeyCode::KeyH) {
+        inventory.select_hand();
+    }
 }
 
 fn update_hotbar(
@@ -301,6 +374,7 @@ fn update_hotbar(
     mut selected_name: Query<&mut Text, (With<HotbarSelectedName>, Without<HotbarQuantity>)>,
 ) {
     let selected = inventory.selected_slot();
+    let hand_active = inventory.hand_active();
     let empty_icon = ImageNode::default().image;
     for (slot, mut image) in &mut icons_q {
         image.image = match icons.for_item(inventory.inventory().slots()[slot.0].item) {
@@ -317,7 +391,12 @@ fn update_hotbar(
         };
     }
     for (slot, mut bg, mut border, mut transform) in &mut slots {
-        if slot.0 == selected {
+        let active = if slot.0 >= INVENTORY_SLOTS {
+            hand_active
+        } else {
+            !hand_active && slot.0 == selected
+        };
+        if active {
             *bg = BackgroundColor(Color::srgb(0.46, 0.3, 0.12));
             *border = BorderColor::all(Color::srgb(1.0, 0.86, 0.36));
             transform.translation = Val2::new(Val::ZERO, Val::Px(-6.0));
@@ -328,15 +407,35 @@ fn update_hotbar(
         }
     }
     let stack = inventory.selected_stack();
-    let label = match stack.item {
-        ITEM_NONE => String::new(),
-        item => format!(
-            "{}  x{}",
-            item_label(item),
-            stack.quantity.min(MAX_STACK_QUANTITY)
-        ),
+    let label = if hand_active {
+        "HAND  |  BREAK / HARVEST".to_string()
+    } else {
+        match stack.item {
+            ITEM_NONE => String::new(),
+            item => format!(
+                "{}  x{}",
+                item_label(item),
+                stack.quantity.min(MAX_STACK_QUANTITY)
+            ),
+        }
     };
     for mut text in &mut selected_name {
         text.0 = label.clone();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn hand_is_default_and_item_selection_switches_tool() {
+        let mut state = InventoryState::default();
+        assert!(state.hand_active());
+        state.select(3).unwrap();
+        assert!(!state.hand_active());
+        assert_eq!(state.selected_slot(), 3);
+        state.select_hand();
+        assert!(state.hand_active());
     }
 }
