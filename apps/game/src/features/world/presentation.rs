@@ -7,42 +7,48 @@ use game_protocol::{
 use super::gameplay::WorldState;
 
 pub const TILE_SIZE: f32 = 32.0;
-pub const DIRT_MASKS: usize = 16;
-pub const ROCK_VARIANTS: usize = 2;
+pub const TILE_MASKS: usize = 16;
+pub const TILE_VARIANTS: usize = 8;
 pub const LAVA_FRAMES: usize = 4;
+const ATLAS_TILE: f32 = 16.0;
 pub const CRACK_STAGES: usize = 3;
 const BG_Z: f32 = -1.0;
 const FG_Z: f32 = 0.0;
 const CRACK_FG_Z: f32 = 0.25;
 const CRACK_BG_Z: f32 = -0.5;
-const BOUNDARY_COLOR: Color = Color::srgb(0.22, 0.18, 0.3);
+const SKY_Z: f32 = -50.0;
 const BACKGROUND_TINT: Color = Color::srgb(0.42, 0.45, 0.52);
 
 #[derive(Resource)]
 pub struct TileTextures {
-    pub dirt: [Handle<Image>; DIRT_MASKS],
-    pub rock: [Handle<Image>; ROCK_VARIANTS],
-    pub lava: [Handle<Image>; LAVA_FRAMES],
+    pub dirt: Handle<Image>,
+    pub rock: Handle<Image>,
+    pub lava: Handle<Image>,
     pub crack: [Handle<Image>; CRACK_STAGES],
+    pub crops: Handle<Image>,
+    pub boundary: Handle<Image>,
+    pub sky: Handle<Image>,
 }
 
 impl TileTextures {
     pub fn load(assets: &AssetServer) -> Self {
-        let dirt = core::array::from_fn(|i| {
-            assets.load(format!("textures/features/world/dirt_mask_{i}.png"))
-        });
-        let rock =
-            core::array::from_fn(|i| assets.load(format!("textures/features/world/rock_{i}.png")));
-        let lava =
-            core::array::from_fn(|i| assets.load(format!("textures/features/world/lava_{i}.png")));
+        let dirt = assets.load("textures/features/world/dirt_atlas.png");
+        let rock = assets.load("textures/features/world/rock_atlas.png");
+        let lava = assets.load("textures/features/world/lava_atlas.png");
         let crack = core::array::from_fn(|i| {
             assets.load(format!("textures/features/world/crack_{}.png", i + 1))
         });
+        let crops = assets.load("textures/features/world/crops_atlas.png");
+        let boundary = assets.load("textures/features/world/boundary.png");
+        let sky = assets.load("textures/features/world/sky.png");
         Self {
             dirt,
             rock,
             lava,
             crack,
+            crops,
+            boundary,
+            sky,
         }
     }
 }
@@ -66,6 +72,7 @@ impl Default for LavaAnimation {
 pub struct LavaTile {
     pub phase: u8,
     pub layer: u8,
+    pub mask: u8,
 }
 
 #[derive(Resource)]
@@ -132,9 +139,12 @@ fn tile_variant(x: u16, y: u16, variants: usize) -> usize {
     (h as usize) % variants
 }
 
-fn dirt_exposure_mask(world: &WorldState, x: u16, y: u16) -> usize {
-    let exposed =
-        |nx: u16, ny: u16| matches!(world.tile_at(LAYER_FOREGROUND, nx, ny), Some(TILE_AIR));
+fn exposure_mask(world: &WorldState, x: u16, y: u16, tile: u16, air_only: bool) -> usize {
+    let exposed = |nx: u16, ny: u16| match world.tile_at(LAYER_FOREGROUND, nx, ny) {
+        Some(neighbor) if air_only => neighbor == TILE_AIR,
+        Some(neighbor) => neighbor != tile,
+        None => true,
+    };
     let mut mask = 0;
     if y == 0 || exposed(x, y - 1) {
         mask |= 1;
@@ -151,8 +161,37 @@ fn dirt_exposure_mask(world: &WorldState, x: u16, y: u16) -> usize {
     mask
 }
 
+fn tile_rect(col: usize, row: usize) -> Rect {
+    Rect::new(
+        col as f32 * ATLAS_TILE,
+        row as f32 * ATLAS_TILE,
+        (col + 1) as f32 * ATLAS_TILE,
+        (row + 1) as f32 * ATLAS_TILE,
+    )
+}
+
+fn crop_rect(stage: usize) -> Rect {
+    tile_rect(stage, 0)
+}
+
 pub fn load_tile_textures(mut commands: Commands, assets: Res<AssetServer>) {
-    commands.insert_resource(TileTextures::load(&assets));
+    let textures = TileTextures::load(&assets);
+    commands.spawn((
+        Sprite {
+            image: textures.sky.clone(),
+            custom_size: Some(Vec2::new(
+                WORLD_WIDTH as f32 * TILE_SIZE,
+                WORLD_HEIGHT as f32 * TILE_SIZE,
+            )),
+            ..default()
+        },
+        Transform::from_xyz(
+            WORLD_WIDTH as f32 * TILE_SIZE * 0.5,
+            WORLD_HEIGHT as f32 * TILE_SIZE * 0.5,
+            SKY_Z,
+        ),
+    ));
+    commands.insert_resource(textures);
 }
 
 pub fn sync_tile_entities(
@@ -192,17 +231,19 @@ pub fn sync_tile_entities(
                     Color::WHITE
                 };
                 let pos = tile_world_position(x, y);
+                let variant = tile_variant(x, y, TILE_VARIANTS);
                 match tile {
                     TILE_DIRT => {
-                        let mask = if layer == LAYER_FOREGROUND {
-                            dirt_exposure_mask(&world, x, y)
+                        let edge_mask = if layer == LAYER_FOREGROUND {
+                            exposure_mask(&world, x, y, TILE_DIRT, true)
                         } else {
                             0
                         };
                         let entity = commands
                             .spawn((
                                 Sprite {
-                                    image: textures.dirt[mask].clone(),
+                                    image: textures.dirt.clone(),
+                                    rect: Some(tile_rect(variant, edge_mask)),
                                     custom_size: Some(Vec2::splat(TILE_SIZE)),
                                     color: tint,
                                     ..default()
@@ -214,11 +255,16 @@ pub fn sync_tile_entities(
                         entities.slice_mut(layer)[idx] = Some(entity);
                     }
                     TILE_ROCK => {
-                        let variant = tile_variant(x, y, ROCK_VARIANTS);
+                        let edge_mask = if layer == LAYER_FOREGROUND {
+                            exposure_mask(&world, x, y, TILE_ROCK, false)
+                        } else {
+                            0
+                        };
                         let entity = commands
                             .spawn((
                                 Sprite {
-                                    image: textures.rock[variant].clone(),
+                                    image: textures.rock.clone(),
+                                    rect: Some(tile_rect(variant, edge_mask)),
                                     custom_size: Some(Vec2::splat(TILE_SIZE)),
                                     color: tint,
                                     ..default()
@@ -230,57 +276,62 @@ pub fn sync_tile_entities(
                         entities.slice_mut(layer)[idx] = Some(entity);
                     }
                     TILE_LAVA => {
+                        let edge_mask = if layer == LAYER_FOREGROUND {
+                            exposure_mask(&world, x, y, TILE_LAVA, false)
+                        } else {
+                            0
+                        };
                         let phase = tile_variant(x, y, LAVA_FRAMES) as u8;
                         let entity = commands
                             .spawn((
                                 Sprite {
-                                    image: textures.lava[phase as usize].clone(),
+                                    image: textures.lava.clone(),
+                                    rect: Some(tile_rect(phase as usize, edge_mask)),
                                     custom_size: Some(Vec2::splat(TILE_SIZE)),
                                     color: tint,
                                     ..default()
                                 },
                                 Transform::from_xyz(pos.x, pos.y, z),
                                 TileCell { layer, x, y },
-                                LavaTile { phase, layer },
+                                LavaTile {
+                                    phase,
+                                    layer,
+                                    mask: edge_mask as u8,
+                                },
                             ))
                             .id();
                         entities.slice_mut(layer)[idx] = Some(entity);
                     }
                     TILE_CROP_SPROUT | TILE_CROP_GROWING | TILE_CROP_MATURE => {
-                        // Procedural crop sprites until dedicated textures exist.
-                        let (color, size) = match tile {
-                            TILE_CROP_SPROUT => {
-                                (Color::srgb(0.45, 0.78, 0.32), Vec2::new(8.0, 10.0))
-                            }
-                            TILE_CROP_GROWING => {
-                                (Color::srgb(0.3, 0.66, 0.26), Vec2::new(14.0, 20.0))
-                            }
-                            _ => (Color::srgb(0.95, 0.78, 0.28), Vec2::new(22.0, 26.0)),
+                        let stage = match tile {
+                            TILE_CROP_SPROUT => 0,
+                            TILE_CROP_GROWING => 1,
+                            _ => 2,
                         };
-                        let tinted = if layer == LAYER_BACKGROUND {
-                            color.mix(&BACKGROUND_TINT, 0.45)
-                        } else {
-                            color
-                        };
-                        let bottom_y = pos.y - TILE_SIZE * 0.5 + size.y * 0.5;
                         let entity = commands
                             .spawn((
-                                Sprite::from_color(tinted, size),
-                                Transform::from_xyz(pos.x, bottom_y, z + 0.1),
+                                Sprite {
+                                    image: textures.crops.clone(),
+                                    rect: Some(crop_rect(stage)),
+                                    custom_size: Some(Vec2::splat(TILE_SIZE)),
+                                    color: tint,
+                                    ..default()
+                                },
+                                Transform::from_xyz(pos.x, pos.y, z + 0.1),
                                 TileCell { layer, x, y },
                             ))
                             .id();
                         entities.slice_mut(layer)[idx] = Some(entity);
                     }
                     TILE_BOUNDARY => {
-                        let color = if layer == LAYER_BACKGROUND {
-                            BOUNDARY_COLOR.mix(&Color::srgb(0.04, 0.05, 0.08), 0.55)
-                        } else {
-                            BOUNDARY_COLOR
-                        };
                         let entity = commands
                             .spawn((
-                                Sprite::from_color(color, Vec2::splat(TILE_SIZE)),
+                                Sprite {
+                                    image: textures.boundary.clone(),
+                                    custom_size: Some(Vec2::splat(TILE_SIZE)),
+                                    color: tint,
+                                    ..default()
+                                },
                                 Transform::from_xyz(pos.x, pos.y, z),
                                 TileCell { layer, x, y },
                             ))
@@ -345,7 +396,6 @@ pub fn sync_crack_overlays(
 pub fn animate_lava(
     time: Res<Time>,
     mut animation: ResMut<LavaAnimation>,
-    textures: Res<TileTextures>,
     mut lava: Query<(&LavaTile, &mut Sprite)>,
 ) {
     animation.timer.tick(time.delta());
@@ -355,7 +405,7 @@ pub fn animate_lava(
     animation.frame = (animation.frame + 1) % LAVA_FRAMES as u8;
     for (lava, mut sprite) in &mut lava {
         let frame = ((animation.frame + lava.phase) % LAVA_FRAMES as u8) as usize;
-        sprite.image = textures.lava[frame].clone();
+        sprite.rect = Some(tile_rect(frame, lava.mask as usize));
     }
 }
 
