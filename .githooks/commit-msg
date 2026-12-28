@@ -1,0 +1,31 @@
+#!/bin/sh
+# Conventional Commits: <type>(<scope>): <lowercase subject>
+msg=$1
+header=$(head -n 1 "$msg")
+
+case "$header" in
+  "Merge "*) exit 0 ;;
+esac
+
+if ! printf '%s\n' "$header" | grep -qE '^(feat|fix|docs|style|refactor|perf|test|chore|build|ci|revert)\([a-z0-9._/-]+\): [^A-Z]+$'; then
+  echo "Error: invalid header: $header" >&2
+  echo "Expected: <type>(<scope>): <lowercase subject>" >&2
+  echo "Types: feat fix docs style refactor perf test chore build ci revert" >&2
+  exit 1
+fi
+
+if [ "${#header}" -gt 160 ]; then
+  echo "Error: header exceeds 160 chars." >&2
+  exit 1
+fi
+
+body=$(sed '1,2d' "$msg")
+body_lines=$(printf '%s\n' "$body" | grep -cv '^[[:space:]]*$')
+if [ "$body_lines" -gt 4 ]; then
+  echo "Error: $body_lines non-empty body lines. Maximum 4." >&2
+  exit 1
+fi
+
+if ! printf '%s\n' "$body" | awk 'length > 80 { print "Error: body line exceeds 80 chars: " $0 > "/dev/stderr"; bad=1 } END { exit bad }'; then
+  exit 1
+fi

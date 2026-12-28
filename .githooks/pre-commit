@@ -1,0 +1,7 @@
+#!/bin/sh
+# Max 4 staged files per commit.
+count=$(git diff --cached --name-only | grep -c .)
+if [ "$count" -gt 4 ]; then
+  echo "Error: $count staged files. Maximum 4 files per commit." >&2
+  exit 1
+fi
