@@ -10,8 +10,10 @@ use game_core::{
 };
 use game_protocol::{
     ITEM_DIRT, ITEM_DIRT_SEED, ITEM_LAVA, ITEM_ROCK, LAYER_BACKGROUND, LAYER_FOREGROUND, TILE_AIR,
-    WORLD_HEIGHT, WORLD_WIDTH,
+    TILE_DOOR, WORLD_HEIGHT, WORLD_WIDTH,
 };
+
+use super::navigator::AppState;
 
 use crate::features::inventory::{DIRT_SEED_TEXTURE, InventoryState};
 use crate::features::player::PlayerView;
@@ -30,6 +32,8 @@ const HOVER_COLOR: Color = Color::srgba(1.0, 0.98, 0.92, 0.9);
 const HOVER_PROTECTED_COLOR: Color = Color::srgba(1.0, 0.4, 0.35, 0.85);
 const HOVER_FILL_COLOR: Color = Color::srgba(1.0, 0.98, 0.92, 0.05);
 const HOVER_PROTECTED_FILL_COLOR: Color = Color::srgba(1.0, 0.4, 0.35, 0.03);
+const HOVER_DOOR_COLOR: Color = Color::srgba(0.45, 0.98, 0.68, 0.95);
+const HOVER_DOOR_FILL_COLOR: Color = Color::srgba(0.45, 0.98, 0.68, 0.08);
 const DROP_SIZE: f32 = 16.0;
 const DROP_PICKUP_DELAY: f32 = 0.35;
 const DROP_PICKUP_PAD: f32 = 8.0;
@@ -228,6 +232,7 @@ pub(super) fn update_hover_edges(
     cameras: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
     hover_map: Option<Res<HoverMap>>,
     buttons: Query<(), With<Button>>,
+    world: Res<WorldState>,
     player: Res<PlayerView>,
     mut cells: Query<
         (&ReachCell, &mut Sprite, &mut Transform, &mut Visibility),
@@ -269,15 +274,16 @@ pub(super) fn update_hover_edges(
         .filter(|&(x, y)| reach_bounds.is_some_and(|bounds| bounds.contains(x, y)))
         .filter(|_| !cursor_over_ui(hover_map.as_deref(), &buttons));
     let protected = hover.is_some_and(|(x, y)| is_protected(x, y));
-    let edge_color = if protected {
-        HOVER_PROTECTED_COLOR
+    let door = hover.is_some_and(|(x, y)| {
+        world.tile_at(LAYER_BACKGROUND, x, y) == Some(TILE_DOOR)
+            && world.tile_at(LAYER_FOREGROUND, x, y) == Some(TILE_AIR)
+    });
+    let (edge_color, fill_color) = if door {
+        (HOVER_DOOR_COLOR, HOVER_DOOR_FILL_COLOR)
+    } else if protected {
+        (HOVER_PROTECTED_COLOR, HOVER_PROTECTED_FILL_COLOR)
     } else {
-        HOVER_COLOR
-    };
-    let fill_color = if protected {
-        HOVER_PROTECTED_FILL_COLOR
-    } else {
-        HOVER_FILL_COLOR
+        (HOVER_COLOR, HOVER_FILL_COLOR)
     };
 
     for (edge, mut sprite, mut transform, mut visibility) in &mut edges {
@@ -390,6 +396,7 @@ pub fn handle_block_actions(
     assets: Res<AssetServer>,
     mut commands: Commands,
     mut toast: ResMut<ActionToast>,
+    mut next_state: ResMut<NextState<AppState>>,
 ) {
     let use_click = mouse.just_pressed(MouseButton::Left) || mouse.just_pressed(MouseButton::Right);
     if !use_click {
@@ -401,9 +408,15 @@ pub fn handle_block_actions(
     let Some((tx, ty)) = cursor_tile(&windows, &cameras) else {
         return;
     };
+    let foreground = world.tile_at(LAYER_FOREGROUND, tx, ty).unwrap_or(TILE_AIR);
+    if world.tile_at(LAYER_BACKGROUND, tx, ty) == Some(TILE_DOOR) && foreground == TILE_AIR {
+        play_sfx("confirm");
+        flash_toast(&mut toast, "Leaving world...");
+        next_state.set(AppState::SearchWorld);
+        return;
+    }
     if inventory.hand_active() {
         // Hand targets foreground first, then background when the foreground is empty.
-        let foreground = world.tile_at(LAYER_FOREGROUND, tx, ty).unwrap_or(TILE_AIR);
         let target_layer = if foreground == TILE_AIR {
             LAYER_BACKGROUND
         } else {
