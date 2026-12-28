@@ -336,21 +336,19 @@ pub fn sync_tile_entities(
                         entities.slice_mut(layer)[idx] = Some(entity);
                     }
                     TILE_DOOR => {
-                        if layer == LAYER_FOREGROUND {
-                            let entity = commands
-                                .spawn((
-                                    Sprite {
-                                        image: textures.door.clone(),
-                                        custom_size: Some(Vec2::new(TILE_SIZE, TILE_SIZE * 2.0)),
-                                        color: Color::WHITE,
-                                        ..default()
-                                    },
-                                    Transform::from_xyz(pos.x, pos.y + TILE_SIZE * 0.5, z + 0.2),
-                                    TileCell { layer, x, y },
-                                ))
-                                .id();
-                            entities.slice_mut(layer)[idx] = Some(entity);
-                        }
+                        let entity = commands
+                            .spawn((
+                                Sprite {
+                                    image: textures.door.clone(),
+                                    custom_size: Some(Vec2::splat(TILE_SIZE)),
+                                    color: Color::WHITE,
+                                    ..default()
+                                },
+                                Transform::from_xyz(pos.x, pos.y, z + 0.35),
+                                TileCell { layer, x, y },
+                            ))
+                            .id();
+                        entities.slice_mut(layer)[idx] = Some(entity);
                     }
                     TILE_BEDROCK => {
                         if layer == LAYER_FOREGROUND {
