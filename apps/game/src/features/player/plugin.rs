@@ -12,10 +12,10 @@ use crate::shared::audio::play_sfx;
 const PIXELS_PER_UNIT: f32 = TILE_SIZE / FIXED_ONE as f32;
 const PLAYER_ATLAS: &str = "textures/features/player/player_atlas.png";
 const SHADOW_TEXTURE: &str = "textures/features/player/player_shadow.png";
-const FRAME_W: f32 = 48.0;
-const FRAME_H: f32 = 64.0;
-const PLAYER_VISUAL_SIZE: Vec2 = Vec2::new(48.0, 64.0);
-const VISUAL_FOOT_OFFSET: f32 = 16.0;
+const FRAME_W: f32 = 32.0;
+const FRAME_H: f32 = 32.0;
+const PLAYER_VISUAL_SIZE: Vec2 = Vec2::new(32.0, 32.0);
+const VISUAL_FOOT_OFFSET: f32 = 0.0;
 const IDLE_FRAMES: [usize; 2] = [0, 1];
 const WALK_FRAMES: [usize; 4] = [2, 3, 4, 5];
 const JUMP_FRAME: usize = 6;
@@ -239,7 +239,7 @@ fn sync_avatar_transform(
     let feet_y = pos.y - PLAYER_HEIGHT as f32 * PIXELS_PER_UNIT * 0.5;
     for mut transform in &mut shadows {
         transform.translation.x = pos.x;
-        transform.translation.y = feet_y - 3.0;
+        transform.translation.y = feet_y - 2.0;
     }
 }
 
