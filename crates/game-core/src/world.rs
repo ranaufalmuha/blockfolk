@@ -231,7 +231,7 @@ pub fn is_protected(x: u16, y: u16) -> bool {
     x == 0
         || x == WORLD_WIDTH - 1
         || y == WORLD_HEIGHT - 1
-        || (x == SPAWN_X && (y == SPAWN_Y || y == SPAWN_Y + 1))
+        || (x == SPAWN_X && (y == SPAWN_Y - 1 || y == SPAWN_Y))
 }
 
 fn smooth_wave(x: i32, period: i32, amplitude: i32, phase: i32) -> i32 {
@@ -259,11 +259,12 @@ fn generate_foreground(seed: &[u8; 32], x: u16, y: u16) -> u16 {
     if x == 0 || x == WORLD_WIDTH - 1 || y == WORLD_HEIGHT - 1 {
         return TILE_BOUNDARY;
     }
-    if x == SPAWN_X && y == SPAWN_Y + 1 {
-        return TILE_BEDROCK;
-    }
     if (MIN_SPAWN_X..=MAX_SPAWN_X).contains(&x) && y == SPAWN_Y {
-        return if x == SPAWN_X { TILE_DOOR } else { TILE_DIRT };
+        return if x == SPAWN_X {
+            TILE_BEDROCK
+        } else {
+            TILE_DIRT
+        };
     }
     if (MIN_SPAWN_X..=MAX_SPAWN_X).contains(&x) && (MIN_SPAWN_Y..SPAWN_Y).contains(&y) {
         return TILE_AIR;
@@ -288,7 +289,10 @@ fn generate_foreground(seed: &[u8; 32], x: u16, y: u16) -> u16 {
     }
 }
 
-fn generate_background(_seed: &[u8; 32], _x: u16, _y: u16, foreground: u16) -> u16 {
+fn generate_background(_seed: &[u8; 32], x: u16, y: u16, foreground: u16) -> u16 {
+    if x == SPAWN_X && y == SPAWN_Y - 1 {
+        return TILE_DOOR;
+    }
     if foreground == TILE_AIR || foreground == TILE_BOUNDARY {
         TILE_AIR
     } else {
@@ -339,23 +343,31 @@ mod tests {
     fn spawn_door_and_bedrock_are_protected() {
         let world = World::generate("BLOCKFOLK", 1).unwrap();
         assert_eq!(
-            world.tile(LAYER_FOREGROUND, SPAWN_X, SPAWN_Y),
+            world.tile(LAYER_FOREGROUND, SPAWN_X, SPAWN_Y - 1),
+            Some(TILE_AIR)
+        );
+        assert_eq!(
+            world.tile(LAYER_BACKGROUND, SPAWN_X, SPAWN_Y - 1),
             Some(TILE_DOOR)
         );
         assert_eq!(
-            world.tile(LAYER_FOREGROUND, SPAWN_X, SPAWN_Y + 1),
+            world.tile(LAYER_FOREGROUND, SPAWN_X, SPAWN_Y),
             Some(TILE_BEDROCK)
         );
         for y in MIN_SPAWN_Y..SPAWN_Y {
             for x in MIN_SPAWN_X..=MAX_SPAWN_X {
                 assert_eq!(world.tile(LAYER_FOREGROUND, x, y), Some(TILE_AIR));
-                assert!(!is_protected(x, y));
+                if x == SPAWN_X && y == SPAWN_Y - 1 {
+                    assert!(is_protected(x, y));
+                } else {
+                    assert!(!is_protected(x, y));
+                }
             }
         }
         assert!(is_protected(0, 10));
         assert!(is_protected(SPAWN_X, SPAWN_Y));
-        assert!(is_protected(SPAWN_X, SPAWN_Y + 1));
-        assert!(!is_protected(SPAWN_X, SPAWN_Y - 1));
+        assert!(is_protected(SPAWN_X, SPAWN_Y - 1));
+        assert!(!is_protected(SPAWN_X, SPAWN_Y + 1));
         assert!(!is_protected(MIN_SPAWN_X, SPAWN_Y));
         assert!(!is_protected(MAX_SPAWN_X, SPAWN_Y));
         assert!(!is_protected(20, 20));
@@ -383,7 +395,7 @@ mod tests {
                 .expect("terrain surface");
             assert!(matches!(
                 world.tile(LAYER_FOREGROUND, x, surface_y),
-                Some(TILE_DIRT | TILE_DOOR)
+                Some(TILE_DIRT | TILE_BEDROCK)
             ));
             heights.push(surface_y);
         }
@@ -497,11 +509,8 @@ mod tests {
                 match world.tile(LAYER_FOREGROUND, x, y).unwrap() {
                     TILE_DIRT => dirt += 1,
                     TILE_ROCK => rock += 1,
-                    TILE_DOOR => {
-                        assert_eq!((x, y), (SPAWN_X, SPAWN_Y));
-                    }
                     TILE_BEDROCK => {
-                        assert_eq!((x, y), (SPAWN_X, SPAWN_Y + 1));
+                        assert_eq!((x, y), (SPAWN_X, SPAWN_Y));
                     }
                     TILE_LAVA => {
                         lava += 1;

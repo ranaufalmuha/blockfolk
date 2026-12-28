@@ -576,7 +576,7 @@ mod tests {
         );
         assert_eq!(
             world.tile(LAYER_FOREGROUND, crate::SPAWN_X, crate::SPAWN_Y),
-            Some(game_protocol::TILE_DOOR)
+            Some(game_protocol::TILE_BEDROCK)
         );
 
         let mut inventory = Inventory::new();
