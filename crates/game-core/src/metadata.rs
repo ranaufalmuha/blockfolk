@@ -1,10 +1,38 @@
 use game_protocol::{
-    ITEM_DIRT, ITEM_DIRT_SEED, ITEM_LAVA, ITEM_ROCK, TILE_DIRT, TILE_LAVA, TILE_ROCK,
+    ITEM_DIRT, ITEM_DIRT_SEED, ITEM_LAVA, ITEM_ROCK, TILE_CROP_GROWING, TILE_CROP_MATURE,
+    TILE_CROP_SPROUT, TILE_DIRT, TILE_LAVA, TILE_ROCK,
 };
 
 /// Prototype seed drop probability. Growtopia Wiki documents Dirt's 31s growth,
 /// rarity, hardness and restore time, but not a seed drop chance.
 pub const DIRT_SEED_DROP_CHANCE_PERCENT: u8 = 10;
+
+/// Fixed simulation rate shared by client ticks and farming growth.
+pub const SIMULATION_HZ: u64 = 64;
+/// Mature crop and immature crop both break in one hit.
+pub const CROP_HITS_TO_BREAK: u16 = 1;
+/// Sprout lasts the first third of Dirt's 31s grow time.
+pub const DIRT_CROP_SPROUT_TICKS: u64 =
+    DIRT_SEED_METADATA.grow_time_seconds as u64 * SIMULATION_HZ / 3;
+/// Total ticks from planting to mature stage (31s * 64 Hz = 1984 ticks).
+pub const DIRT_CROP_GROW_TICKS: u64 = DIRT_SEED_METADATA.grow_time_seconds as u64 * SIMULATION_HZ;
+/// Harvest yields for Dirt crops. Immature harvest returns the seed only.
+pub const DIRT_CROP_HARVEST_BLOCK_ITEM: u16 = ITEM_DIRT;
+pub const DIRT_CROP_HARVEST_BLOCK_QTY: u16 = 1;
+pub const DIRT_CROP_HARVEST_SEED_ITEM: u16 = ITEM_DIRT_SEED;
+pub const DIRT_CROP_HARVEST_SEED_QTY: u16 = 1;
+
+/// Dirt crop tile for elapsed ticks since planting.
+/// `elapsed < SPROUT_TICKS` sprout, `< GROW_TICKS` growing, otherwise mature.
+pub fn dirt_crop_tile(elapsed_ticks: u64) -> u16 {
+    if elapsed_ticks < DIRT_CROP_SPROUT_TICKS {
+        TILE_CROP_SPROUT
+    } else if elapsed_ticks < DIRT_CROP_GROW_TICKS {
+        TILE_CROP_GROWING
+    } else {
+        TILE_CROP_MATURE
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct SeedMetadata {
@@ -118,5 +146,28 @@ mod tests {
         }
         assert!(block_metadata(0).is_none());
         assert!(seed_metadata(ITEM_DIRT).is_none());
+    }
+
+    #[test]
+    fn dirt_crop_growth_boundaries_match_31_seconds_at_64_hz() {
+        assert_eq!(DIRT_CROP_GROW_TICKS, 1984);
+        assert_eq!(DIRT_CROP_SPROUT_TICKS, 661);
+        assert_eq!(dirt_crop_tile(0), TILE_CROP_SPROUT);
+        assert_eq!(dirt_crop_tile(DIRT_CROP_SPROUT_TICKS - 1), TILE_CROP_SPROUT);
+        assert_eq!(dirt_crop_tile(DIRT_CROP_SPROUT_TICKS), TILE_CROP_GROWING);
+        assert_eq!(dirt_crop_tile(DIRT_CROP_GROW_TICKS - 1), TILE_CROP_GROWING);
+        assert_eq!(dirt_crop_tile(DIRT_CROP_GROW_TICKS), TILE_CROP_MATURE);
+        assert_eq!(dirt_crop_tile(u64::MAX), TILE_CROP_MATURE);
+    }
+
+    #[test]
+    fn dirt_crop_harvest_constants_are_explicit() {
+        assert_eq!(CROP_HITS_TO_BREAK, 1);
+        assert_eq!(DIRT_CROP_HARVEST_BLOCK_ITEM, ITEM_DIRT);
+        assert_eq!(DIRT_CROP_HARVEST_BLOCK_QTY, 1);
+        assert_eq!(DIRT_CROP_HARVEST_SEED_ITEM, ITEM_DIRT_SEED);
+        assert_eq!(DIRT_CROP_HARVEST_SEED_QTY, 1);
+        assert_eq!(DIRT_CROP_HARVEST_BLOCK_ITEM, DIRT_BLOCK.drop_item);
+        assert_eq!(DIRT_CROP_HARVEST_SEED_ITEM, DIRT_SEED_METADATA.item);
     }
 }

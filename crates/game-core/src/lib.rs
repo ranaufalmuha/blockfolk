@@ -13,8 +13,11 @@ mod world;
 pub use chunk::{Chunk, global_coords, local_index};
 pub use inventory::{Inventory, InventoryError, ItemStack};
 pub use metadata::{
-    BlockMetadata, DIRT_BLOCK, DIRT_SEED_DROP_CHANCE_PERCENT, DIRT_SEED_METADATA, LAVA_BLOCK,
-    ROCK_BLOCK, SeedMetadata, block_metadata, is_farmable_tile, seed_metadata,
+    BlockMetadata, CROP_HITS_TO_BREAK, DIRT_BLOCK, DIRT_CROP_GROW_TICKS,
+    DIRT_CROP_HARVEST_BLOCK_ITEM, DIRT_CROP_HARVEST_BLOCK_QTY, DIRT_CROP_HARVEST_SEED_ITEM,
+    DIRT_CROP_HARVEST_SEED_QTY, DIRT_CROP_SPROUT_TICKS, DIRT_SEED_DROP_CHANCE_PERCENT,
+    DIRT_SEED_METADATA, LAVA_BLOCK, ROCK_BLOCK, SIMULATION_HZ, SeedMetadata, block_metadata,
+    dirt_crop_tile, is_farmable_tile, seed_metadata,
 };
 pub use movement::{
     FIXED_ONE, GRAVITY, JUMP_VELOCITY, MAX_FALL_SPEED, MAX_SUBSTEP, MOVE_SPEED, MovementInput,
@@ -24,9 +27,9 @@ pub use movement::{
 pub use names::{MAX_WORLD_NAME_LEN, NameError, WorldName, world_id, world_seed};
 pub use rules::{
     ACTION_COOLDOWN_TICKS, ActionError, BreakDrop, HitResult, hit_block, place_block,
-    seed_drop_roll, tick_action_cooldown,
+    plant_dirt_seed, seed_drop_roll, tick_action_cooldown,
 };
-pub use world::{GENERATOR_VERSION, SPAWN_X, SPAWN_Y, World, is_protected};
+pub use world::{GENERATOR_VERSION, PlantedCrop, SPAWN_X, SPAWN_Y, World, is_protected};
 
 use game_protocol::{CHUNK_SIDE, CHUNKS_X, CHUNKS_Y, WORLD_HEIGHT, WORLD_WIDTH};
 

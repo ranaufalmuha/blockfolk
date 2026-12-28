@@ -1,9 +1,12 @@
 use game_protocol::{
-    ITEM_NONE, LAYER_BACKGROUND, LAYER_FOREGROUND, TILE_AIR, WORLD_HEIGHT, WORLD_WIDTH,
-    tile_for_item,
+    ITEM_NONE, LAYER_BACKGROUND, LAYER_FOREGROUND, TILE_AIR, TILE_CROP_MATURE, TILE_CROP_SPROUT,
+    TILE_DIRT, WORLD_HEIGHT, WORLD_WIDTH, is_crop_tile, tile_for_item,
 };
 
-use crate::metadata::block_metadata;
+use crate::metadata::{
+    CROP_HITS_TO_BREAK, DIRT_CROP_HARVEST_BLOCK_ITEM, DIRT_CROP_HARVEST_BLOCK_QTY,
+    DIRT_CROP_HARVEST_SEED_ITEM, DIRT_CROP_HARVEST_SEED_QTY, block_metadata, seed_metadata,
+};
 use crate::{Inventory, InventoryError, PlayerState, World, is_protected};
 
 pub const ACTION_COOLDOWN_TICKS: u32 = 15;
@@ -19,6 +22,12 @@ pub enum ActionError {
     Cooldown,
     NoItem,
     Collision,
+    /// Planting requires the selected stack to be a plantable seed.
+    NotSeed,
+    /// Planting target must be an empty foreground tile.
+    Occupied,
+    /// Planting requires solid foreground Dirt directly below the target.
+    NotGrounded,
     Inventory(InventoryError),
 }
 
@@ -99,6 +108,35 @@ pub fn hit_block(
     if tile == TILE_AIR {
         return Err(ActionError::Empty);
     }
+    if is_crop_tile(tile) {
+        let hits_needed = CROP_HITS_TO_BREAK.max(1);
+        *hits = hits.saturating_add(1);
+        *cooldown = ACTION_COOLDOWN_TICKS;
+        if *hits < hits_needed {
+            return Ok(HitResult::Progress {
+                hits: *hits,
+                hits_needed,
+            });
+        }
+        world.set_tile(layer, x, y, TILE_AIR);
+        *hits = 0;
+        let drop = if tile == TILE_CROP_MATURE {
+            BreakDrop {
+                item: DIRT_CROP_HARVEST_BLOCK_ITEM,
+                quantity: DIRT_CROP_HARVEST_BLOCK_QTY,
+                seed_item: Some(DIRT_CROP_HARVEST_SEED_ITEM),
+                seed_quantity: DIRT_CROP_HARVEST_SEED_QTY,
+            }
+        } else {
+            BreakDrop {
+                item: DIRT_CROP_HARVEST_SEED_ITEM,
+                quantity: DIRT_CROP_HARVEST_SEED_QTY,
+                seed_item: None,
+                seed_quantity: 0,
+            }
+        };
+        return Ok(HitResult::Broken(drop));
+    }
     let meta = block_metadata(tile).ok_or(ActionError::UnsupportedTile)?;
     let hits_needed = meta.hits_to_break.max(1);
     *hits = hits.saturating_add(1);
@@ -124,6 +162,52 @@ pub fn hit_block(
         seed_item,
         seed_quantity: u16::from(seed_item.is_some()),
     }))
+}
+
+/// Plant one selected seed into an empty foreground tile grounded on Dirt.
+///
+/// Rejection rules (checked in this order, no world/inventory mutation on Err):
+/// bounds -> layer -> cooldown -> protected -> reach -> empty slot -> seed item ->
+/// target occupied -> Dirt below -> player collision.
+pub fn plant_dirt_seed(
+    world: &mut World,
+    inventory: &mut Inventory,
+    player: &PlayerState,
+    layer: u8,
+    x: u16,
+    y: u16,
+    cooldown: &mut u32,
+) -> Result<u16, ActionError> {
+    validate_target(player, x, y, layer, *cooldown)?;
+    if layer != LAYER_FOREGROUND {
+        return Err(ActionError::InvalidLayer);
+    }
+    let stack = inventory.selected_stack();
+    if stack.item == ITEM_NONE || stack.quantity == 0 {
+        return Err(ActionError::NoItem);
+    }
+    if !seed_metadata(stack.item).is_some_and(|seed| seed.grow_time_seconds > 0) {
+        return Err(ActionError::NotSeed);
+    }
+    let current = world.tile(layer, x, y).ok_or(ActionError::OutOfBounds)?;
+    if current != TILE_AIR {
+        return Err(ActionError::Occupied);
+    }
+    let Some(below_y) = y.checked_add(1) else {
+        return Err(ActionError::NotGrounded);
+    };
+    if world.tile(LAYER_FOREGROUND, x, below_y) != Some(TILE_DIRT) {
+        return Err(ActionError::NotGrounded);
+    }
+    if overlaps_player(player, x, y) {
+        return Err(ActionError::Collision);
+    }
+    inventory
+        .consume_selected(1)
+        .map_err(ActionError::Inventory)?;
+    world.set_tile(layer, x, y, TILE_CROP_SPROUT);
+    *cooldown = ACTION_COOLDOWN_TICKS;
+    Ok(TILE_CROP_SPROUT)
 }
 
 pub fn place_block(
@@ -160,7 +244,10 @@ pub fn place_block(
 mod tests {
     use super::*;
     use crate::metadata::{DIRT_SEED_DROP_CHANCE_PERCENT, DIRT_SEED_METADATA, block_metadata};
-    use game_protocol::{ITEM_DIRT, ITEM_DIRT_SEED, ITEM_ROCK, TILE_DIRT, TILE_ROCK};
+    use game_protocol::{
+        ITEM_DIRT, ITEM_DIRT_SEED, ITEM_ROCK, TILE_CROP_GROWING, TILE_CROP_MATURE,
+        TILE_CROP_SPROUT, TILE_DIRT, TILE_ROCK,
+    };
 
     fn test_world_and_player() -> (World, PlayerState, Inventory) {
         let mut world = World::generate("BLOCKFOLK", 1).unwrap();
@@ -485,6 +572,319 @@ mod tests {
         )
         .unwrap();
         assert_eq!(hit.item, ITEM_DIRT);
+    }
+
+    fn plant_fixture() -> (World, PlayerState, Inventory) {
+        let (mut world, player, mut inventory) = test_world_and_player();
+        world.set_tile(LAYER_FOREGROUND, 20, 20, TILE_DIRT);
+        inventory.add(ITEM_DIRT_SEED, 2).unwrap();
+        (world, player, inventory)
+    }
+
+    #[test]
+    fn plant_rejects_invalid_targets_without_mutating_world_or_inventory() {
+        let (mut world, player, mut inventory) = plant_fixture();
+        let snapshot = |world: &World, inventory: &Inventory| (world.clone(), inventory.clone());
+        let assert_unchanged =
+            |world: &World, inventory: &Inventory, before: &(World, Inventory)| {
+                assert_eq!(world, &before.0);
+                assert_eq!(inventory, &before.1);
+            };
+
+        // Out of bounds.
+        let before = snapshot(&world, &inventory);
+        let mut cooldown = 0;
+        assert_eq!(
+            plant_dirt_seed(
+                &mut world,
+                &mut inventory,
+                &player,
+                LAYER_FOREGROUND,
+                WORLD_WIDTH,
+                20,
+                &mut cooldown
+            ),
+            Err(ActionError::OutOfBounds)
+        );
+        assert_eq!(cooldown, 0);
+        assert_unchanged(&world, &inventory, &before);
+
+        // Background layer is not plantable.
+        let before = snapshot(&world, &inventory);
+        assert_eq!(
+            plant_dirt_seed(
+                &mut world,
+                &mut inventory,
+                &player,
+                LAYER_BACKGROUND,
+                20,
+                19,
+                &mut cooldown
+            ),
+            Err(ActionError::InvalidLayer)
+        );
+        assert_unchanged(&world, &inventory, &before);
+
+        // Cooldown.
+        let before = snapshot(&world, &inventory);
+        cooldown = 1;
+        assert_eq!(
+            plant_dirt_seed(
+                &mut world,
+                &mut inventory,
+                &player,
+                LAYER_FOREGROUND,
+                20,
+                19,
+                &mut cooldown
+            ),
+            Err(ActionError::Cooldown)
+        );
+        assert_unchanged(&world, &inventory, &before);
+        cooldown = 0;
+
+        // Protected.
+        let before = snapshot(&world, &inventory);
+        assert_eq!(
+            plant_dirt_seed(
+                &mut world,
+                &mut inventory,
+                &player,
+                LAYER_FOREGROUND,
+                0,
+                10,
+                &mut cooldown
+            ),
+            Err(ActionError::Protected)
+        );
+        assert_unchanged(&world, &inventory, &before);
+
+        // Out of reach.
+        let before = snapshot(&world, &inventory);
+        assert_eq!(
+            plant_dirt_seed(
+                &mut world,
+                &mut inventory,
+                &player,
+                LAYER_FOREGROUND,
+                40,
+                20,
+                &mut cooldown
+            ),
+            Err(ActionError::OutOfReach)
+        );
+        assert_unchanged(&world, &inventory, &before);
+
+        // No item selected.
+        let mut empty = Inventory::new();
+        let before_world = world.clone();
+        assert_eq!(
+            plant_dirt_seed(
+                &mut world,
+                &mut empty,
+                &player,
+                LAYER_FOREGROUND,
+                20,
+                19,
+                &mut cooldown
+            ),
+            Err(ActionError::NoItem)
+        );
+        assert_eq!(world, before_world);
+        assert_eq!(empty, Inventory::new());
+
+        // Selected item is not a seed.
+        let mut dirt = Inventory::new();
+        dirt.add(ITEM_DIRT, 1).unwrap();
+        assert_eq!(
+            plant_dirt_seed(
+                &mut world,
+                &mut dirt,
+                &player,
+                LAYER_FOREGROUND,
+                20,
+                19,
+                &mut cooldown
+            ),
+            Err(ActionError::NotSeed)
+        );
+        assert_eq!(world, before_world);
+        assert_eq!(dirt.slots()[0].quantity, 1);
+
+        // Occupied target.
+        world.set_tile(LAYER_FOREGROUND, 20, 19, TILE_DIRT);
+        let before = snapshot(&world, &inventory);
+        assert_eq!(
+            plant_dirt_seed(
+                &mut world,
+                &mut inventory,
+                &player,
+                LAYER_FOREGROUND,
+                20,
+                19,
+                &mut cooldown
+            ),
+            Err(ActionError::Occupied)
+        );
+        assert_unchanged(&world, &inventory, &before);
+        world.set_tile(LAYER_FOREGROUND, 20, 19, TILE_AIR);
+
+        // No Dirt directly below.
+        world.set_tile(LAYER_FOREGROUND, 20, 20, TILE_AIR);
+        world.set_tile(LAYER_FOREGROUND, 21, 20, TILE_ROCK);
+        let before = snapshot(&world, &inventory);
+        assert_eq!(
+            plant_dirt_seed(
+                &mut world,
+                &mut inventory,
+                &player,
+                LAYER_FOREGROUND,
+                20,
+                19,
+                &mut cooldown
+            ),
+            Err(ActionError::NotGrounded)
+        );
+        assert_eq!(
+            plant_dirt_seed(
+                &mut world,
+                &mut inventory,
+                &player,
+                LAYER_FOREGROUND,
+                21,
+                19,
+                &mut cooldown
+            ),
+            Err(ActionError::NotGrounded)
+        );
+        assert_unchanged(&world, &inventory, &before);
+        world.set_tile(LAYER_FOREGROUND, 20, 20, TILE_DIRT);
+
+        // Collision with player.
+        world.set_tile(LAYER_FOREGROUND, 20, 19, TILE_DIRT);
+        let before = snapshot(&world, &inventory);
+        assert_eq!(
+            plant_dirt_seed(
+                &mut world,
+                &mut inventory,
+                &player,
+                LAYER_FOREGROUND,
+                20,
+                18,
+                &mut cooldown
+            ),
+            Err(ActionError::Collision)
+        );
+        assert_unchanged(&world, &inventory, &before);
+    }
+
+    #[test]
+    fn plant_consumes_exactly_one_seed_and_spawns_sprout() {
+        let (mut world, player, mut inventory) = plant_fixture();
+        let mut cooldown = 0;
+        assert_eq!(
+            plant_dirt_seed(
+                &mut world,
+                &mut inventory,
+                &player,
+                LAYER_FOREGROUND,
+                20,
+                19,
+                &mut cooldown
+            ),
+            Ok(TILE_CROP_SPROUT)
+        );
+        assert_eq!(world.tile(LAYER_FOREGROUND, 20, 19), Some(TILE_CROP_SPROUT));
+        assert_eq!(inventory.slots()[0].quantity, 1);
+        assert_eq!(cooldown, ACTION_COOLDOWN_TICKS);
+
+        world.set_tile(LAYER_FOREGROUND, 21, 20, TILE_DIRT);
+        cooldown = 0;
+        assert_eq!(
+            plant_dirt_seed(
+                &mut world,
+                &mut inventory,
+                &player,
+                LAYER_FOREGROUND,
+                21,
+                19,
+                &mut cooldown
+            ),
+            Ok(TILE_CROP_SPROUT)
+        );
+        assert_eq!(inventory.slots()[0].quantity, 0);
+        assert_eq!(inventory.slots()[0].item, ITEM_NONE);
+    }
+
+    #[test]
+    fn crop_harvest_yields_conserve_seed_and_block() {
+        let (mut world, player, _) = test_world_and_player();
+        world.set_tile(LAYER_FOREGROUND, 20, 20, TILE_DIRT);
+        for (tile, expected) in [
+            (
+                TILE_CROP_SPROUT,
+                BreakDrop {
+                    item: ITEM_DIRT_SEED,
+                    quantity: 1,
+                    seed_item: None,
+                    seed_quantity: 0,
+                },
+            ),
+            (
+                TILE_CROP_GROWING,
+                BreakDrop {
+                    item: ITEM_DIRT_SEED,
+                    quantity: 1,
+                    seed_item: None,
+                    seed_quantity: 0,
+                },
+            ),
+            (
+                TILE_CROP_MATURE,
+                BreakDrop {
+                    item: ITEM_DIRT,
+                    quantity: 1,
+                    seed_item: Some(ITEM_DIRT_SEED),
+                    seed_quantity: 1,
+                },
+            ),
+        ] {
+            world.set_tile(LAYER_FOREGROUND, 20, 19, tile);
+            let mut cooldown = 0;
+            let mut hits = 0;
+            assert_eq!(
+                hit_block(
+                    &mut world,
+                    &player,
+                    LAYER_FOREGROUND,
+                    20,
+                    19,
+                    &mut cooldown,
+                    &mut hits,
+                    0
+                ),
+                Ok(HitResult::Broken(expected))
+            );
+            assert_eq!(world.tile(LAYER_FOREGROUND, 20, 19), Some(TILE_AIR));
+            assert_eq!(world.tile(LAYER_FOREGROUND, 20, 20), Some(TILE_DIRT));
+            assert_eq!(hits, 0);
+            assert_eq!(cooldown, ACTION_COOLDOWN_TICKS);
+            // Repeated harvest on the now-empty tile yields nothing.
+            cooldown = 0;
+            assert_eq!(
+                hit_block(
+                    &mut world,
+                    &player,
+                    LAYER_FOREGROUND,
+                    20,
+                    19,
+                    &mut cooldown,
+                    &mut hits,
+                    0
+                ),
+                Err(ActionError::Empty)
+            );
+        }
     }
 
     #[test]

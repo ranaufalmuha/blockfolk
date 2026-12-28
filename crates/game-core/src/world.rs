@@ -6,6 +6,8 @@ use game_protocol::{
     WORLD_HEIGHT, WORLD_WIDTH,
 };
 
+use game_protocol::is_crop_tile;
+
 use crate::names::{NameError, WorldName, world_id, world_seed};
 
 pub const GENERATOR_VERSION: u16 = 5;
@@ -24,6 +26,12 @@ const MAX_SPAWN_X: u16 = 54;
 const MIN_SPAWN_Y: u16 = 31;
 const MAX_SPAWN_Y: u16 = 38;
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct PlantedCrop {
+    pub seed_item: u16,
+    pub planted_at_tick: u64,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct World {
     name_hash: [u8; 32],
@@ -32,6 +40,7 @@ pub struct World {
     seed: [u8; 32],
     foreground: Vec<u16>,
     background: Vec<u16>,
+    crops: Vec<Option<PlantedCrop>>,
 }
 
 impl World {
@@ -54,6 +63,7 @@ impl World {
             seed,
             foreground: vec![TILE_AIR; (WORLD_WIDTH * WORLD_HEIGHT) as usize],
             background: vec![TILE_AIR; (WORLD_WIDTH * WORLD_HEIGHT) as usize],
+            crops: vec![None; (WORLD_WIDTH * WORLD_HEIGHT) as usize],
         };
         for y in 0..WORLD_HEIGHT {
             for x in 0..WORLD_WIDTH {
@@ -113,12 +123,84 @@ impl World {
         }
     }
 
+    pub fn crop_at(&self, x: u16, y: u16) -> Option<PlantedCrop> {
+        if x >= WORLD_WIDTH || y >= WORLD_HEIGHT {
+            return None;
+        }
+        self.crops[index(x, y)]
+    }
+
+    pub fn crops(&self) -> &[Option<PlantedCrop>] {
+        &self.crops
+    }
+
+    /// Record a crop. `tile` must already be the sprout tile at `planted_at_tick`.
+    pub fn plant_crop(&mut self, x: u16, y: u16, crop: PlantedCrop) -> bool {
+        if x >= WORLD_WIDTH || y >= WORLD_HEIGHT {
+            return false;
+        }
+        let idx = index(x, y);
+        self.crops[idx] = Some(crop);
+        true
+    }
+
+    pub fn clear_crop(&mut self, x: u16, y: u16) {
+        if x < WORLD_WIDTH && y < WORLD_HEIGHT {
+            self.crops[index(x, y)] = None;
+        }
+    }
+
+    pub fn clear_crops(&mut self) {
+        self.crops.fill(None);
+    }
+
+    /// Deterministic growth: tile stage is `dirt_crop_tile(now - planted_at_tick)`.
+    /// Returns the number of crop tiles that changed stage.
+    pub fn advance_crops(&mut self, now_tick: u64) -> usize {
+        self.advance_crops_with(now_tick, |_, _| {})
+    }
+
+    pub fn advance_crops_with(
+        &mut self,
+        now_tick: u64,
+        mut on_change: impl FnMut(u16, u16),
+    ) -> usize {
+        let mut changed = 0;
+        for idx in 0..self.crops.len() {
+            let Some(crop) = self.crops[idx] else {
+                continue;
+            };
+            let stage =
+                crate::metadata::dirt_crop_tile(now_tick.saturating_sub(crop.planted_at_tick));
+            if self.foreground[idx] == stage {
+                continue;
+            }
+            self.foreground[idx] = stage;
+            changed += 1;
+            on_change(
+                (idx % WORLD_WIDTH as usize) as u16,
+                (idx / WORLD_WIDTH as usize) as u16,
+            );
+        }
+        changed
+    }
+
+    /// Crop tile stage for tick `now_tick`, or None when no crop is recorded.
+    pub fn crop_stage_at(&self, x: u16, y: u16, now_tick: u64) -> Option<u16> {
+        self.crop_at(x, y).map(|crop| {
+            crate::metadata::dirt_crop_tile(now_tick.saturating_sub(crop.planted_at_tick))
+        })
+    }
+
     fn set_unchecked(&mut self, layer: u8, x: u16, y: u16, tile: u16) {
         let idx = index(x, y);
         if layer == LAYER_BACKGROUND {
             self.background[idx] = tile;
         } else {
             self.foreground[idx] = tile;
+            if !is_crop_tile(tile) {
+                self.crops[idx] = None;
+            }
         }
     }
 }
@@ -211,7 +293,9 @@ fn generate_background(_seed: &[u8; 32], _x: u16, _y: u16, foreground: u16) -> u
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::metadata::{DIRT_CROP_GROW_TICKS, DIRT_CROP_SPROUT_TICKS};
     use alloc::format;
+    use game_protocol::{TILE_CROP_GROWING, TILE_CROP_MATURE, TILE_CROP_SPROUT};
 
     #[test]
     fn same_name_generation_is_bit_identical() {
@@ -335,6 +419,48 @@ mod tests {
             "rock should span multiple depth bands, not one neat layer"
         );
         assert!(lava_in_zone > 20);
+    }
+
+    #[test]
+    fn crop_growth_is_tick_based_and_reset_clears_crops() {
+        let mut world = World::generate("BLOCKFOLK", 1).unwrap();
+        world.set_tile(LAYER_FOREGROUND, 20, 19, TILE_CROP_SPROUT);
+        assert!(world.plant_crop(
+            20,
+            19,
+            PlantedCrop {
+                seed_item: game_protocol::ITEM_DIRT_SEED,
+                planted_at_tick: 10
+            }
+        ));
+        assert_eq!(world.advance_crops(10 + DIRT_CROP_SPROUT_TICKS - 1), 0);
+        assert_eq!(world.tile(LAYER_FOREGROUND, 20, 19), Some(TILE_CROP_SPROUT));
+        assert_eq!(world.advance_crops(10 + DIRT_CROP_SPROUT_TICKS), 1);
+        assert_eq!(
+            world.tile(LAYER_FOREGROUND, 20, 19),
+            Some(TILE_CROP_GROWING)
+        );
+        assert_eq!(world.advance_crops(10 + DIRT_CROP_GROW_TICKS), 1);
+        assert_eq!(world.tile(LAYER_FOREGROUND, 20, 19), Some(TILE_CROP_MATURE));
+        assert_eq!(world.advance_crops(u64::MAX), 0);
+        world.clear_crops();
+        assert!(world.crop_at(20, 19).is_none());
+    }
+
+    #[test]
+    fn setting_non_crop_tile_clears_crop_record() {
+        let mut world = World::generate("BLOCKFOLK", 1).unwrap();
+        world.set_tile(LAYER_FOREGROUND, 20, 19, TILE_CROP_SPROUT);
+        world.plant_crop(
+            20,
+            19,
+            PlantedCrop {
+                seed_item: game_protocol::ITEM_DIRT_SEED,
+                planted_at_tick: 0,
+            },
+        );
+        world.set_tile(LAYER_FOREGROUND, 20, 19, TILE_AIR);
+        assert!(world.crop_at(20, 19).is_none());
     }
 
     #[test]
