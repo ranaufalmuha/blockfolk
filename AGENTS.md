@@ -53,11 +53,11 @@ cargo fmt --all -- --check
 cargo check --workspace
 cargo test --workspace
 cargo check -p blockfolk-game --target wasm32-unknown-unknown
-cargo build-sbf --manifest-path programs/game/Cargo.toml
+cargo build-sbf --tools-version v1.59 --manifest-path programs/game/Cargo.toml
 ```
 
-Report each check as passed, failed or not run with the reason. Program builds require the Solana platform tools; browser checks require `wasm32-unknown-unknown`.
+Report each check as passed, failed or not run with the reason. Program builds require the Solana platform tools; v1.59 is the verified platform-tools version for `pinocchio 0.12` (bundled v1.48 / rustc 1.84 fails). Browser checks require `wasm32-unknown-unknown`.
 
 ## Status
 
-Offline prefix `P0-01..P0-05` and `P2-01..P2-10` are implemented as an offline-only Bevy preview; Solana/MagicBlock/on-chain tasks (`P0-06+`, `P1`, `P3+`) are deliberately deferred. No gate has been executed or passed. `Cargo.lock` is generated and tracked; review dependency changes.
+Offline prefix `P0-01..P0-05` and `P2-01..P2-10` are implemented as an offline-only Bevy preview (including prototype Dirt Seed planting/growth/harvest); `P0-06` is in progress (minimal Pinocchio smoke program + native tests + SBF build/deploy evidence). MagicBlock/on-chain gameplay (`P1`, `P3+`) is deferred. No gate has been executed or passed. `Cargo.lock` is generated and tracked; review dependency changes.

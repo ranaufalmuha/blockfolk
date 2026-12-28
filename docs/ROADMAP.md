@@ -122,7 +122,7 @@ Satu task ID per coding-agent run. Semua task di bawah menggunakan dependency an
 - Acceptance: actual browser menjalankan scene; refresh, resize, keyboard input berhasil; tidak cukup hanya WASM compilation. Catat browser/OS dan ukuran build awal.
 
 ### P0-06 — Pinocchio SBF and protocol smoke
-- [ ] **Status:** TODO. **Depends:** P0-03.
+- [ ] **Status:** IN PROGRESS. **Depends:** P0-03. Evidence 2026-12-28: minimal Pinocchio program in `programs/game` (10-byte versioned envelope, 49-byte explicit-offset account, initialize/update with signer/writable/owner/length/discriminator/authority/checked-add validation; 6 native tests pass). SBF build passes with `cargo build-sbf --tools-version v1.59 --manifest-path programs/game/Cargo.toml` (platform-tools v1.48 / rustc 1.84 cannot compile edition 2024 workspace or pinocchio 0.12). Program deployed to local validator on non-default ports (`J7FCv9HEXaQWj2CdA2AfVZ5TbbcPAqgeeL1ztNcZc47Z`); validator panics on default ports here because port 8000 is already in use. Remaining: on-chain valid/invalid instruction invocation smoke and toolchain decision; see `docs/FEASIBILITY.md`.
 - Scope: minimal versioned instruction dan account dengan explicit validation, build SBF; pin compatible Pinocchio/MagicBlock SDK/validator set. Native test harness plus actual local validator smoke.
 - Acceptance: SBF artifact deploy dan instruction valid sukses; wrong signer/owner/data length gagal; host/SBF dependency matrix tercatat. Tidak ada Anchor dependency.
 

@@ -27,3 +27,6 @@
 
 # Dependencies
 node_modules/
+
+# Graphify local analysis output
+graphify-out/
