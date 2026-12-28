@@ -13,7 +13,7 @@ use super::world_flow::{
 };
 
 fn asset_plugin() -> AssetPlugin {
-    let mut plugin = AssetPlugin {
+    let plugin = AssetPlugin {
         // Trunk serve answers missing `*.meta` with HTTP 200 index.html fallback;
         // Bevy would fail to parse it and skip the real image asset.
         meta_check: AssetMetaCheck::Never,
@@ -21,8 +21,12 @@ fn asset_plugin() -> AssetPlugin {
     };
     #[cfg(not(target_arch = "wasm32"))]
     {
-        plugin.file_path = format!("{}/assets", env!("CARGO_MANIFEST_DIR"));
+        return AssetPlugin {
+            file_path: format!("{}/assets", env!("CARGO_MANIFEST_DIR")),
+            ..plugin
+        };
     }
+    #[cfg(target_arch = "wasm32")]
     plugin
 }
 
