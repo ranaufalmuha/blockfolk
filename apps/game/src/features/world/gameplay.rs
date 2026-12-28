@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use game_core::{
-    ActionError, HitResult, Inventory, NameError, PlayerState, World, block_metadata, hit_block,
-    place_block, tick_action_cooldown,
+    ActionError, HitResult, Inventory, NameError, PlantedCrop, PlayerState, World, block_metadata,
+    hit_block, place_block, plant_dirt_seed, tick_action_cooldown,
 };
 use game_protocol::{LAYER_BACKGROUND, LAYER_FOREGROUND, WORLD_HEIGHT, WORLD_WIDTH};
 
@@ -55,6 +55,7 @@ impl WorldState {
     pub fn reset(&mut self, name: &str, generation_id: u64) -> Result<(), NameError> {
         let world = World::generate(name, generation_id)?;
         self.world = world;
+        self.world.clear_crops();
         self.info = WorldInfo {
             name: name.trim().to_ascii_uppercase(),
             generation_id,
@@ -129,6 +130,55 @@ impl WorldState {
         self.tick = self.tick.saturating_add(1);
         tick_action_cooldown(&mut self.action_cooldown);
         self.expire_damage();
+        self.advance_crops();
+    }
+
+    fn advance_crops(&mut self) {
+        let mut changed = Vec::new();
+        self.world
+            .advance_crops_with(self.tick, |x, y| changed.push((x, y)));
+        for (x, y) in changed {
+            self.mark_tile_changed(LAYER_FOREGROUND, x, y);
+        }
+    }
+
+    pub fn tick(&self) -> u64 {
+        self.tick
+    }
+
+    pub fn crop_at(&self, x: u16, y: u16) -> Option<PlantedCrop> {
+        self.world.crop_at(x, y)
+    }
+
+    /// Plant the selected seed on an empty foreground tile grounded on Dirt.
+    /// The crop's growth clock starts at the current fixed simulation tick.
+    pub fn plant_dirt_seed_at(
+        &mut self,
+        inventory: &mut Inventory,
+        player: &PlayerState,
+        x: u16,
+        y: u16,
+    ) -> Result<u16, ActionError> {
+        let seed_item = inventory.selected_stack().item;
+        let tile = plant_dirt_seed(
+            &mut self.world,
+            inventory,
+            player,
+            LAYER_FOREGROUND,
+            x,
+            y,
+            &mut self.action_cooldown,
+        )?;
+        self.world.plant_crop(
+            x,
+            y,
+            PlantedCrop {
+                seed_item,
+                planted_at_tick: self.tick,
+            },
+        );
+        self.mark_tile_changed(LAYER_FOREGROUND, x, y);
+        Ok(tile)
     }
 
     fn bump_damage(&mut self) {
@@ -230,6 +280,9 @@ impl WorldState {
             HitResult::Broken(_) => {
                 self.hits[idx] = 0;
                 self.remove_damaged(idx);
+                if layer == LAYER_FOREGROUND {
+                    self.world.clear_crop(x, y);
+                }
                 self.break_nonce = self.break_nonce.wrapping_add(1);
                 self.bump_damage();
                 self.mark_tile_changed(layer, x, y);
@@ -293,8 +346,11 @@ impl TileQuery for WorldState {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use game_core::{SPAWN_X, SPAWN_Y};
-    use game_protocol::TILE_AIR;
+    use game_core::{BreakDrop, DIRT_CROP_GROW_TICKS, DIRT_CROP_SPROUT_TICKS, SPAWN_X, SPAWN_Y};
+    use game_protocol::{
+        ITEM_DIRT, ITEM_DIRT_SEED, TILE_AIR, TILE_CROP_GROWING, TILE_CROP_MATURE, TILE_CROP_SPROUT,
+        TILE_DIRT,
+    };
 
     #[test]
     fn hit_damage_progress_expires_after_inactivity() {
@@ -327,6 +383,121 @@ mod tests {
             .unwrap();
         assert!(matches!(again, HitResult::Progress { hits: 1, .. }));
         assert!(world.damage_revision() > rev1);
+    }
+
+    fn crop_fixture() -> (WorldState, PlayerState, Inventory) {
+        let mut world = WorldState::new("BLOCKFOLK", 1);
+        world.set_tile(LAYER_FOREGROUND, 20, 19, TILE_AIR);
+        world.set_tile(LAYER_FOREGROUND, 20, 20, TILE_DIRT);
+        let player = PlayerState {
+            x: 20 * game_core::FIXED_ONE,
+            y: 18 * game_core::FIXED_ONE,
+            vx: 0,
+            vy: 0,
+            grounded: false,
+        };
+        let mut inventory = Inventory::new();
+        inventory.add(ITEM_DIRT_SEED, 2).unwrap();
+        (world, player, inventory)
+    }
+
+    #[test]
+    fn planted_crop_grows_on_simulation_ticks() {
+        let (mut world, player, mut inventory) = crop_fixture();
+        assert_eq!(
+            world.plant_dirt_seed_at(&mut inventory, &player, 20, 19),
+            Ok(TILE_CROP_SPROUT)
+        );
+        assert_eq!(inventory.slots()[0].quantity, 1);
+        assert_eq!(
+            world.tile_at(LAYER_FOREGROUND, 20, 19),
+            Some(TILE_CROP_SPROUT)
+        );
+        assert_eq!(world.crop_at(20, 19).unwrap().planted_at_tick, 0);
+
+        for _ in 0..DIRT_CROP_SPROUT_TICKS - 1 {
+            world.tick_action_cooldown();
+        }
+        assert_eq!(
+            world.tile_at(LAYER_FOREGROUND, 20, 19),
+            Some(TILE_CROP_SPROUT)
+        );
+        world.tick_action_cooldown();
+        assert_eq!(
+            world.tile_at(LAYER_FOREGROUND, 20, 19),
+            Some(TILE_CROP_GROWING)
+        );
+        while world.tick() < DIRT_CROP_GROW_TICKS - 1 {
+            world.tick_action_cooldown();
+        }
+        assert_eq!(
+            world.tile_at(LAYER_FOREGROUND, 20, 19),
+            Some(TILE_CROP_GROWING)
+        );
+        world.tick_action_cooldown();
+        assert_eq!(
+            world.tile_at(LAYER_FOREGROUND, 20, 19),
+            Some(TILE_CROP_MATURE)
+        );
+        let rev = world.revision();
+        world.tick_action_cooldown();
+        assert_eq!(world.revision(), rev);
+        assert_eq!(
+            world.tile_at(LAYER_FOREGROUND, 20, 19),
+            Some(TILE_CROP_MATURE)
+        );
+    }
+
+    #[test]
+    fn mature_crop_harvest_drops_once_and_never_regrows() {
+        let (mut world, player, mut inventory) = crop_fixture();
+        world
+            .plant_dirt_seed_at(&mut inventory, &player, 20, 19)
+            .unwrap();
+        for _ in 0..DIRT_CROP_GROW_TICKS {
+            world.tick_action_cooldown();
+        }
+        let result = world
+            .hit_block_at(&player, LAYER_FOREGROUND, 20, 19)
+            .unwrap();
+        assert_eq!(
+            result,
+            HitResult::Broken(BreakDrop {
+                item: ITEM_DIRT,
+                quantity: 1,
+                seed_item: Some(ITEM_DIRT_SEED),
+                seed_quantity: 1,
+            })
+        );
+        assert_eq!(world.tile_at(LAYER_FOREGROUND, 20, 19), Some(TILE_AIR));
+        assert!(world.crop_at(20, 19).is_none());
+        assert_eq!(world.tile_at(LAYER_FOREGROUND, 20, 20), Some(TILE_DIRT));
+        for _ in 0..DIRT_CROP_GROW_TICKS + 15 {
+            world.tick_action_cooldown();
+        }
+        assert_eq!(world.tile_at(LAYER_FOREGROUND, 20, 19), Some(TILE_AIR));
+        assert_eq!(
+            world.hit_block_at(&player, LAYER_FOREGROUND, 20, 19),
+            Err(ActionError::Empty)
+        );
+    }
+
+    #[test]
+    fn reset_clears_crops_and_blocks_growth() {
+        let (mut world, player, mut inventory) = crop_fixture();
+        world
+            .plant_dirt_seed_at(&mut inventory, &player, 20, 19)
+            .unwrap();
+        assert!(world.crop_at(20, 19).is_some());
+        world.reset("BLOCKFOLK", 2).unwrap();
+        assert!(world.crop_at(20, 19).is_none());
+        for _ in 0..DIRT_CROP_GROW_TICKS + 10 {
+            world.tick_action_cooldown();
+        }
+        assert!(!matches!(
+            world.tile_at(LAYER_FOREGROUND, 20, 19),
+            Some(TILE_CROP_SPROUT | TILE_CROP_GROWING | TILE_CROP_MATURE)
+        ));
     }
 
     #[test]

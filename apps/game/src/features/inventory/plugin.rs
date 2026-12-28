@@ -24,6 +24,7 @@ impl Default for InventoryState {
         let _ = inventory.add(ITEM_DIRT, 24);
         let _ = inventory.add(ITEM_ROCK, 24);
         let _ = inventory.add(ITEM_LAVA, 12);
+        let _ = inventory.add(ITEM_DIRT_SEED, 5);
         Self { inventory }
     }
 }

@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use game_protocol::{
-    LAYER_BACKGROUND, LAYER_FOREGROUND, TILE_AIR, TILE_BOUNDARY, TILE_DIRT, TILE_LAVA, TILE_ROCK,
-    WORLD_HEIGHT, WORLD_WIDTH,
+    LAYER_BACKGROUND, LAYER_FOREGROUND, TILE_AIR, TILE_BOUNDARY, TILE_CROP_GROWING,
+    TILE_CROP_MATURE, TILE_CROP_SPROUT, TILE_DIRT, TILE_LAVA, TILE_ROCK, WORLD_HEIGHT, WORLD_WIDTH,
 };
 
 use super::gameplay::WorldState;
@@ -242,6 +242,32 @@ pub fn sync_tile_entities(
                                 Transform::from_xyz(pos.x, pos.y, z),
                                 TileCell { layer, x, y },
                                 LavaTile { phase, layer },
+                            ))
+                            .id();
+                        entities.slice_mut(layer)[idx] = Some(entity);
+                    }
+                    TILE_CROP_SPROUT | TILE_CROP_GROWING | TILE_CROP_MATURE => {
+                        // Procedural crop sprites until dedicated textures exist.
+                        let (color, size) = match tile {
+                            TILE_CROP_SPROUT => {
+                                (Color::srgb(0.45, 0.78, 0.32), Vec2::new(8.0, 10.0))
+                            }
+                            TILE_CROP_GROWING => {
+                                (Color::srgb(0.3, 0.66, 0.26), Vec2::new(14.0, 20.0))
+                            }
+                            _ => (Color::srgb(0.95, 0.78, 0.28), Vec2::new(22.0, 26.0)),
+                        };
+                        let tinted = if layer == LAYER_BACKGROUND {
+                            color.mix(&BACKGROUND_TINT, 0.45)
+                        } else {
+                            color
+                        };
+                        let bottom_y = pos.y - TILE_SIZE * 0.5 + size.y * 0.5;
+                        let entity = commands
+                            .spawn((
+                                Sprite::from_color(tinted, size),
+                                Transform::from_xyz(pos.x, bottom_y, z + 0.1),
+                                TileCell { layer, x, y },
                             ))
                             .id();
                         entities.slice_mut(layer)[idx] = Some(entity);

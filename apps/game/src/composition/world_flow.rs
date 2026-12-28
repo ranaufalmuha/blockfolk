@@ -1,7 +1,7 @@
 use bevy::prelude::*;
 use game_core::{
     FIXED_ONE, HitResult, PLAYER_HEIGHT, PLAYER_METADATA, PLAYER_REACH_DOWN, PLAYER_REACH_SIDE,
-    PLAYER_REACH_UP, PLAYER_WIDTH, PlayerState, TileBounds, is_protected,
+    PLAYER_REACH_UP, PLAYER_WIDTH, PlayerState, TileBounds, is_protected, seed_metadata,
 };
 use game_protocol::{
     ITEM_DIRT, ITEM_DIRT_SEED, ITEM_LAVA, ITEM_ROCK, LAYER_FOREGROUND, WORLD_HEIGHT, WORLD_WIDTH,
@@ -326,17 +326,22 @@ pub fn handle_block_actions(
             }
             Ok(HitResult::Progress { .. }) | Err(_) => {}
         }
-    } else if world
-        .place_block_at(
-            inventory.inventory_mut(),
-            &player.state,
-            LAYER_FOREGROUND,
-            tx,
-            ty,
-        )
-        .is_ok()
-    {
-        play_sfx("place");
+    } else {
+        let selected = inventory.selected_stack().item;
+        let result = if seed_metadata(selected).is_some_and(|seed| seed.grow_time_seconds > 0) {
+            world.plant_dirt_seed_at(inventory.inventory_mut(), &player.state, tx, ty)
+        } else {
+            world.place_block_at(
+                inventory.inventory_mut(),
+                &player.state,
+                LAYER_FOREGROUND,
+                tx,
+                ty,
+            )
+        };
+        if result.is_ok() {
+            play_sfx("place");
+        }
     }
 }
 
