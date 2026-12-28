@@ -17,6 +17,8 @@ pub const TILE_BOUNDARY: u16 = 4;
 pub const TILE_CROP_SPROUT: u16 = 5;
 pub const TILE_CROP_GROWING: u16 = 6;
 pub const TILE_CROP_MATURE: u16 = 7;
+pub const TILE_DOOR: u16 = 8;
+pub const TILE_BEDROCK: u16 = 9;
 
 pub fn is_crop_tile(tile: u16) -> bool {
     matches!(
@@ -195,7 +197,15 @@ mod tests {
     #[test]
     fn crop_tile_constants_are_distinct_and_not_block_mappings() {
         let crops = [TILE_CROP_SPROUT, TILE_CROP_GROWING, TILE_CROP_MATURE];
-        let blocks = [TILE_AIR, TILE_DIRT, TILE_ROCK, TILE_LAVA, TILE_BOUNDARY];
+        let blocks = [
+            TILE_AIR,
+            TILE_DIRT,
+            TILE_ROCK,
+            TILE_LAVA,
+            TILE_BOUNDARY,
+            TILE_DOOR,
+            TILE_BEDROCK,
+        ];
         for (i, tile) in crops.iter().enumerate() {
             assert!(is_crop_tile(*tile));
             assert!(!blocks.contains(tile));

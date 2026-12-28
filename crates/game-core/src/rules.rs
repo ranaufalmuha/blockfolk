@@ -179,7 +179,7 @@ pub fn plant_dirt_seed(
     cooldown: &mut u32,
 ) -> Result<u16, ActionError> {
     validate_target(player, x, y, layer, *cooldown)?;
-    if layer != LAYER_FOREGROUND {
+    if layer != LAYER_BACKGROUND {
         return Err(ActionError::InvalidLayer);
     }
     let stack = inventory.selected_stack();
@@ -190,22 +190,19 @@ pub fn plant_dirt_seed(
         return Err(ActionError::NotSeed);
     }
     let current = world.tile(layer, x, y).ok_or(ActionError::OutOfBounds)?;
-    if current != TILE_AIR {
+    if current != TILE_AIR || world.tile(LAYER_FOREGROUND, x, y) != Some(TILE_AIR) {
         return Err(ActionError::Occupied);
     }
     let Some(below_y) = y.checked_add(1) else {
         return Err(ActionError::NotGrounded);
     };
-    if world.tile(LAYER_FOREGROUND, x, below_y) != Some(TILE_DIRT) {
+    if world.tile(LAYER_BACKGROUND, x, below_y) != Some(TILE_DIRT) {
         return Err(ActionError::NotGrounded);
-    }
-    if overlaps_player(player, x, y) {
-        return Err(ActionError::Collision);
     }
     inventory
         .consume_selected(1)
         .map_err(ActionError::Inventory)?;
-    world.set_tile(layer, x, y, TILE_CROP_SPROUT);
+    world.set_tile(LAYER_BACKGROUND, x, y, TILE_CROP_SPROUT);
     *cooldown = ACTION_COOLDOWN_TICKS;
     Ok(TILE_CROP_SPROUT)
 }
@@ -579,7 +576,7 @@ mod tests {
         );
         assert_eq!(
             world.tile(LAYER_FOREGROUND, crate::SPAWN_X, crate::SPAWN_Y),
-            Some(TILE_DIRT)
+            Some(game_protocol::TILE_DOOR)
         );
 
         let mut inventory = Inventory::new();
@@ -609,7 +606,7 @@ mod tests {
                 &mut world,
                 &mut inventory,
                 &player,
-                LAYER_FOREGROUND,
+                LAYER_BACKGROUND,
                 crate::SPAWN_X - 1,
                 crate::SPAWN_Y - 1,
                 &mut cooldown
@@ -620,7 +617,7 @@ mod tests {
 
     fn plant_fixture() -> (World, PlayerState, Inventory) {
         let (mut world, player, mut inventory) = test_world_and_player();
-        world.set_tile(LAYER_FOREGROUND, 20, 20, TILE_DIRT);
+        world.set_tile(LAYER_BACKGROUND, 20, 20, TILE_DIRT);
         inventory.add(ITEM_DIRT_SEED, 2).unwrap();
         (world, player, inventory)
     }
@@ -643,7 +640,7 @@ mod tests {
                 &mut world,
                 &mut inventory,
                 &player,
-                LAYER_FOREGROUND,
+                LAYER_BACKGROUND,
                 WORLD_WIDTH,
                 20,
                 &mut cooldown
@@ -653,14 +650,14 @@ mod tests {
         assert_eq!(cooldown, 0);
         assert_unchanged(&world, &inventory, &before);
 
-        // Background layer is not plantable.
+        // Foreground layer is not plantable; seeds live in the background.
         let before = snapshot(&world, &inventory);
         assert_eq!(
             plant_dirt_seed(
                 &mut world,
                 &mut inventory,
                 &player,
-                LAYER_BACKGROUND,
+                LAYER_FOREGROUND,
                 20,
                 19,
                 &mut cooldown
@@ -677,7 +674,7 @@ mod tests {
                 &mut world,
                 &mut inventory,
                 &player,
-                LAYER_FOREGROUND,
+                LAYER_BACKGROUND,
                 20,
                 19,
                 &mut cooldown
@@ -694,7 +691,7 @@ mod tests {
                 &mut world,
                 &mut inventory,
                 &player,
-                LAYER_FOREGROUND,
+                LAYER_BACKGROUND,
                 0,
                 10,
                 &mut cooldown
@@ -710,7 +707,7 @@ mod tests {
                 &mut world,
                 &mut inventory,
                 &player,
-                LAYER_FOREGROUND,
+                LAYER_BACKGROUND,
                 40,
                 20,
                 &mut cooldown
@@ -727,7 +724,7 @@ mod tests {
                 &mut world,
                 &mut empty,
                 &player,
-                LAYER_FOREGROUND,
+                LAYER_BACKGROUND,
                 20,
                 19,
                 &mut cooldown
@@ -745,7 +742,7 @@ mod tests {
                 &mut world,
                 &mut dirt,
                 &player,
-                LAYER_FOREGROUND,
+                LAYER_BACKGROUND,
                 20,
                 19,
                 &mut cooldown
@@ -756,14 +753,14 @@ mod tests {
         assert_eq!(dirt.slots()[0].quantity, 1);
 
         // Occupied target.
-        world.set_tile(LAYER_FOREGROUND, 20, 19, TILE_DIRT);
+        world.set_tile(LAYER_BACKGROUND, 20, 19, TILE_DIRT);
         let before = snapshot(&world, &inventory);
         assert_eq!(
             plant_dirt_seed(
                 &mut world,
                 &mut inventory,
                 &player,
-                LAYER_FOREGROUND,
+                LAYER_BACKGROUND,
                 20,
                 19,
                 &mut cooldown
@@ -771,18 +768,18 @@ mod tests {
             Err(ActionError::Occupied)
         );
         assert_unchanged(&world, &inventory, &before);
-        world.set_tile(LAYER_FOREGROUND, 20, 19, TILE_AIR);
+        world.set_tile(LAYER_BACKGROUND, 20, 19, TILE_AIR);
 
         // No Dirt directly below.
-        world.set_tile(LAYER_FOREGROUND, 20, 20, TILE_AIR);
-        world.set_tile(LAYER_FOREGROUND, 21, 20, TILE_ROCK);
+        world.set_tile(LAYER_BACKGROUND, 20, 20, TILE_AIR);
+        world.set_tile(LAYER_BACKGROUND, 21, 20, TILE_ROCK);
         let before = snapshot(&world, &inventory);
         assert_eq!(
             plant_dirt_seed(
                 &mut world,
                 &mut inventory,
                 &player,
-                LAYER_FOREGROUND,
+                LAYER_BACKGROUND,
                 20,
                 19,
                 &mut cooldown
@@ -794,7 +791,7 @@ mod tests {
                 &mut world,
                 &mut inventory,
                 &player,
-                LAYER_FOREGROUND,
+                LAYER_BACKGROUND,
                 21,
                 19,
                 &mut cooldown
@@ -802,24 +799,24 @@ mod tests {
             Err(ActionError::NotGrounded)
         );
         assert_unchanged(&world, &inventory, &before);
-        world.set_tile(LAYER_FOREGROUND, 20, 20, TILE_DIRT);
+        world.set_tile(LAYER_BACKGROUND, 20, 20, TILE_DIRT);
 
-        // Collision with player.
-        world.set_tile(LAYER_FOREGROUND, 20, 19, TILE_DIRT);
-        let before = snapshot(&world, &inventory);
+        // Background crops do not collide with the player standing in front.
+        world.set_tile(LAYER_BACKGROUND, 20, 19, TILE_DIRT);
         assert_eq!(
             plant_dirt_seed(
                 &mut world,
                 &mut inventory,
                 &player,
-                LAYER_FOREGROUND,
+                LAYER_BACKGROUND,
                 20,
                 18,
                 &mut cooldown
             ),
-            Err(ActionError::Collision)
+            Ok(TILE_CROP_SPROUT)
         );
-        assert_unchanged(&world, &inventory, &before);
+        assert_eq!(world.tile(LAYER_BACKGROUND, 20, 18), Some(TILE_CROP_SPROUT));
+        assert_eq!(world.tile(LAYER_FOREGROUND, 20, 18), Some(TILE_AIR));
     }
 
     #[test]
@@ -831,25 +828,25 @@ mod tests {
                 &mut world,
                 &mut inventory,
                 &player,
-                LAYER_FOREGROUND,
+                LAYER_BACKGROUND,
                 20,
                 19,
                 &mut cooldown
             ),
             Ok(TILE_CROP_SPROUT)
         );
-        assert_eq!(world.tile(LAYER_FOREGROUND, 20, 19), Some(TILE_CROP_SPROUT));
+        assert_eq!(world.tile(LAYER_BACKGROUND, 20, 19), Some(TILE_CROP_SPROUT));
         assert_eq!(inventory.slots()[0].quantity, 1);
         assert_eq!(cooldown, ACTION_COOLDOWN_TICKS);
 
-        world.set_tile(LAYER_FOREGROUND, 21, 20, TILE_DIRT);
+        world.set_tile(LAYER_BACKGROUND, 21, 20, TILE_DIRT);
         cooldown = 0;
         assert_eq!(
             plant_dirt_seed(
                 &mut world,
                 &mut inventory,
                 &player,
-                LAYER_FOREGROUND,
+                LAYER_BACKGROUND,
                 21,
                 19,
                 &mut cooldown
@@ -863,7 +860,7 @@ mod tests {
     #[test]
     fn crop_harvest_yields_conserve_seed_and_block() {
         let (mut world, player, _) = test_world_and_player();
-        world.set_tile(LAYER_FOREGROUND, 20, 20, TILE_DIRT);
+        world.set_tile(LAYER_BACKGROUND, 20, 20, TILE_DIRT);
         for (tile, expected) in [
             (
                 TILE_CROP_SPROUT,
@@ -893,14 +890,14 @@ mod tests {
                 },
             ),
         ] {
-            world.set_tile(LAYER_FOREGROUND, 20, 19, tile);
+            world.set_tile(LAYER_BACKGROUND, 20, 19, tile);
             let mut cooldown = 0;
             let mut hits = 0;
             assert_eq!(
                 hit_block(
                     &mut world,
                     &player,
-                    LAYER_FOREGROUND,
+                    LAYER_BACKGROUND,
                     20,
                     19,
                     &mut cooldown,
@@ -909,8 +906,8 @@ mod tests {
                 ),
                 Ok(HitResult::Broken(expected))
             );
-            assert_eq!(world.tile(LAYER_FOREGROUND, 20, 19), Some(TILE_AIR));
-            assert_eq!(world.tile(LAYER_FOREGROUND, 20, 20), Some(TILE_DIRT));
+            assert_eq!(world.tile(LAYER_BACKGROUND, 20, 19), Some(TILE_AIR));
+            assert_eq!(world.tile(LAYER_BACKGROUND, 20, 20), Some(TILE_DIRT));
             assert_eq!(hits, 0);
             assert_eq!(cooldown, ACTION_COOLDOWN_TICKS);
             // Repeated harvest on the now-empty tile yields nothing.
@@ -919,7 +916,7 @@ mod tests {
                 hit_block(
                     &mut world,
                     &player,
-                    LAYER_FOREGROUND,
+                    LAYER_BACKGROUND,
                     20,
                     19,
                     &mut cooldown,

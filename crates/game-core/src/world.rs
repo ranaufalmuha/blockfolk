@@ -2,15 +2,15 @@ use alloc::vec;
 use alloc::vec::Vec;
 
 use game_protocol::{
-    LAYER_BACKGROUND, LAYER_FOREGROUND, TILE_AIR, TILE_BOUNDARY, TILE_DIRT, TILE_LAVA, TILE_ROCK,
-    WORLD_HEIGHT, WORLD_WIDTH,
+    LAYER_BACKGROUND, LAYER_FOREGROUND, TILE_AIR, TILE_BEDROCK, TILE_BOUNDARY, TILE_DIRT,
+    TILE_DOOR, TILE_LAVA, TILE_ROCK, WORLD_HEIGHT, WORLD_WIDTH,
 };
 
 use game_protocol::is_crop_tile;
 
 use crate::names::{NameError, WorldName, world_id, world_seed};
 
-pub const GENERATOR_VERSION: u16 = 5;
+pub const GENERATOR_VERSION: u16 = 6;
 pub const DIRT_PERCENT: u32 = 90;
 pub const ROCK_PERCENT: u32 = 5;
 pub const LAVA_PERCENT: u32 = 5;
@@ -24,7 +24,6 @@ pub const SPAWN_Y: u16 = 38;
 const MIN_SPAWN_X: u16 = 46;
 const MAX_SPAWN_X: u16 = 54;
 const MIN_SPAWN_Y: u16 = 31;
-const MAX_SPAWN_Y: u16 = 38;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct PlantedCrop {
@@ -172,10 +171,10 @@ impl World {
             };
             let stage =
                 crate::metadata::dirt_crop_tile(now_tick.saturating_sub(crop.planted_at_tick));
-            if self.foreground[idx] == stage {
+            if self.background[idx] == stage {
                 continue;
             }
-            self.foreground[idx] = stage;
+            self.background[idx] = stage;
             changed += 1;
             on_change(
                 (idx % WORLD_WIDTH as usize) as u16,
@@ -198,9 +197,9 @@ impl World {
             self.background[idx] = tile;
         } else {
             self.foreground[idx] = tile;
-            if !is_crop_tile(tile) {
-                self.crops[idx] = None;
-            }
+        }
+        if layer == LAYER_BACKGROUND && !is_crop_tile(tile) {
+            self.crops[idx] = None;
         }
     }
 }
@@ -227,15 +226,12 @@ pub(crate) fn tile_hash(seed: &[u8; 32], x: u16, y: u16, salt: u64) -> u64 {
     mix64(words ^ coord.wrapping_mul(0x9e3779b97f4a7c15) ^ salt)
 }
 
-/// Boundary tiles and the spawn platform row are protected.
-///
-/// The air above the spawn platform is deliberately buildable so players can
-/// place blocks and plant seeds right next to where they arrive.
+/// World boundary, the spawn door and the bedrock below it are indestructible.
 pub fn is_protected(x: u16, y: u16) -> bool {
     x == 0
         || x == WORLD_WIDTH - 1
         || y == WORLD_HEIGHT - 1
-        || (y == SPAWN_Y && (MIN_SPAWN_X..=MAX_SPAWN_X).contains(&x))
+        || (x == SPAWN_X && (y == SPAWN_Y || y == SPAWN_Y + 1))
 }
 
 fn smooth_wave(x: i32, period: i32, amplitude: i32, phase: i32) -> i32 {
@@ -263,8 +259,14 @@ fn generate_foreground(seed: &[u8; 32], x: u16, y: u16) -> u16 {
     if x == 0 || x == WORLD_WIDTH - 1 || y == WORLD_HEIGHT - 1 {
         return TILE_BOUNDARY;
     }
-    if (MIN_SPAWN_X..=MAX_SPAWN_X).contains(&x) && (MIN_SPAWN_Y..=MAX_SPAWN_Y).contains(&y) {
-        return if y == SPAWN_Y { TILE_DIRT } else { TILE_AIR };
+    if x == SPAWN_X && y == SPAWN_Y + 1 {
+        return TILE_BEDROCK;
+    }
+    if (MIN_SPAWN_X..=MAX_SPAWN_X).contains(&x) && y == SPAWN_Y {
+        return if x == SPAWN_X { TILE_DOOR } else { TILE_DIRT };
+    }
+    if (MIN_SPAWN_X..=MAX_SPAWN_X).contains(&x) && (MIN_SPAWN_Y..SPAWN_Y).contains(&y) {
+        return TILE_AIR;
     }
     let surface = surface_height(seed, x);
     let yi = i32::from(y);
@@ -327,18 +329,22 @@ mod tests {
         let world = World::generate("BLOCKFOLK", 1).unwrap();
         for layer in [LAYER_FOREGROUND, LAYER_BACKGROUND] {
             for tile in world.tiles(layer) {
-                assert!((*tile) <= TILE_BOUNDARY);
+                assert!((*tile) <= TILE_BEDROCK);
             }
         }
         assert!(world.tiles(LAYER_BACKGROUND).iter().any(|t| *t != TILE_AIR));
     }
 
     #[test]
-    fn spawn_is_clear_and_protected() {
+    fn spawn_door_and_bedrock_are_protected() {
         let world = World::generate("BLOCKFOLK", 1).unwrap();
         assert_eq!(
             world.tile(LAYER_FOREGROUND, SPAWN_X, SPAWN_Y),
-            Some(TILE_DIRT)
+            Some(TILE_DOOR)
+        );
+        assert_eq!(
+            world.tile(LAYER_FOREGROUND, SPAWN_X, SPAWN_Y + 1),
+            Some(TILE_BEDROCK)
         );
         for y in MIN_SPAWN_Y..SPAWN_Y {
             for x in MIN_SPAWN_X..=MAX_SPAWN_X {
@@ -348,10 +354,10 @@ mod tests {
         }
         assert!(is_protected(0, 10));
         assert!(is_protected(SPAWN_X, SPAWN_Y));
-        assert!(is_protected(MIN_SPAWN_X, SPAWN_Y));
-        assert!(is_protected(MAX_SPAWN_X, SPAWN_Y));
+        assert!(is_protected(SPAWN_X, SPAWN_Y + 1));
         assert!(!is_protected(SPAWN_X, SPAWN_Y - 1));
-        assert!(!is_protected(SPAWN_X, SPAWN_Y + 1));
+        assert!(!is_protected(MIN_SPAWN_X, SPAWN_Y));
+        assert!(!is_protected(MAX_SPAWN_X, SPAWN_Y));
         assert!(!is_protected(20, 20));
     }
 
@@ -375,7 +381,10 @@ mod tests {
             let surface_y = (0..WORLD_HEIGHT - 1)
                 .find(|y| world.tile(LAYER_FOREGROUND, x, *y) != Some(TILE_AIR))
                 .expect("terrain surface");
-            assert_eq!(world.tile(LAYER_FOREGROUND, x, surface_y), Some(TILE_DIRT));
+            assert!(matches!(
+                world.tile(LAYER_FOREGROUND, x, surface_y),
+                Some(TILE_DIRT | TILE_DOOR)
+            ));
             heights.push(surface_y);
         }
         let min = *heights.iter().min().unwrap();
@@ -431,7 +440,7 @@ mod tests {
     #[test]
     fn crop_growth_is_tick_based_and_reset_clears_crops() {
         let mut world = World::generate("BLOCKFOLK", 1).unwrap();
-        world.set_tile(LAYER_FOREGROUND, 20, 19, TILE_CROP_SPROUT);
+        world.set_tile(LAYER_BACKGROUND, 20, 19, TILE_CROP_SPROUT);
         assert!(world.plant_crop(
             20,
             19,
@@ -441,14 +450,14 @@ mod tests {
             }
         ));
         assert_eq!(world.advance_crops(10 + DIRT_CROP_SPROUT_TICKS - 1), 0);
-        assert_eq!(world.tile(LAYER_FOREGROUND, 20, 19), Some(TILE_CROP_SPROUT));
+        assert_eq!(world.tile(LAYER_BACKGROUND, 20, 19), Some(TILE_CROP_SPROUT));
         assert_eq!(world.advance_crops(10 + DIRT_CROP_SPROUT_TICKS), 1);
         assert_eq!(
-            world.tile(LAYER_FOREGROUND, 20, 19),
+            world.tile(LAYER_BACKGROUND, 20, 19),
             Some(TILE_CROP_GROWING)
         );
         assert_eq!(world.advance_crops(10 + DIRT_CROP_GROW_TICKS), 1);
-        assert_eq!(world.tile(LAYER_FOREGROUND, 20, 19), Some(TILE_CROP_MATURE));
+        assert_eq!(world.tile(LAYER_BACKGROUND, 20, 19), Some(TILE_CROP_MATURE));
         assert_eq!(world.advance_crops(u64::MAX), 0);
         world.clear_crops();
         assert!(world.crop_at(20, 19).is_none());
@@ -457,7 +466,7 @@ mod tests {
     #[test]
     fn setting_non_crop_tile_clears_crop_record() {
         let mut world = World::generate("BLOCKFOLK", 1).unwrap();
-        world.set_tile(LAYER_FOREGROUND, 20, 19, TILE_CROP_SPROUT);
+        world.set_tile(LAYER_BACKGROUND, 20, 19, TILE_CROP_SPROUT);
         world.plant_crop(
             20,
             19,
@@ -466,7 +475,7 @@ mod tests {
                 planted_at_tick: 0,
             },
         );
-        world.set_tile(LAYER_FOREGROUND, 20, 19, TILE_AIR);
+        world.set_tile(LAYER_BACKGROUND, 20, 19, TILE_AIR);
         assert!(world.crop_at(20, 19).is_none());
     }
 
@@ -488,6 +497,12 @@ mod tests {
                 match world.tile(LAYER_FOREGROUND, x, y).unwrap() {
                     TILE_DIRT => dirt += 1,
                     TILE_ROCK => rock += 1,
+                    TILE_DOOR => {
+                        assert_eq!((x, y), (SPAWN_X, SPAWN_Y));
+                    }
+                    TILE_BEDROCK => {
+                        assert_eq!((x, y), (SPAWN_X, SPAWN_Y + 1));
+                    }
                     TILE_LAVA => {
                         lava += 1;
                         assert!(

@@ -138,7 +138,7 @@ impl WorldState {
         self.world
             .advance_crops_with(self.tick, |x, y| changed.push((x, y)));
         for (x, y) in changed {
-            self.mark_tile_changed(LAYER_FOREGROUND, x, y);
+            self.mark_tile_changed(LAYER_BACKGROUND, x, y);
         }
     }
 
@@ -164,7 +164,7 @@ impl WorldState {
             &mut self.world,
             inventory,
             player,
-            LAYER_FOREGROUND,
+            LAYER_BACKGROUND,
             x,
             y,
             &mut self.action_cooldown,
@@ -177,7 +177,7 @@ impl WorldState {
                 planted_at_tick: self.tick,
             },
         );
-        self.mark_tile_changed(LAYER_FOREGROUND, x, y);
+        self.mark_tile_changed(LAYER_BACKGROUND, x, y);
         Ok(tile)
     }
 
@@ -280,7 +280,7 @@ impl WorldState {
             HitResult::Broken(_) => {
                 self.hits[idx] = 0;
                 self.remove_damaged(idx);
-                if layer == LAYER_FOREGROUND {
+                if layer == LAYER_BACKGROUND {
                     self.world.clear_crop(x, y);
                 }
                 self.break_nonce = self.break_nonce.wrapping_add(1);
@@ -391,7 +391,9 @@ mod tests {
     fn crop_fixture() -> (WorldState, PlayerState, Inventory) {
         let mut world = WorldState::new("BLOCKFOLK", 1);
         world.set_tile(LAYER_FOREGROUND, 20, 19, TILE_AIR);
+        world.set_tile(LAYER_BACKGROUND, 20, 19, TILE_AIR);
         world.set_tile(LAYER_FOREGROUND, 20, 20, TILE_DIRT);
+        world.set_tile(LAYER_BACKGROUND, 20, 20, TILE_DIRT);
         let player = PlayerState {
             x: 20 * game_core::FIXED_ONE,
             y: 18 * game_core::FIXED_ONE,
@@ -413,7 +415,7 @@ mod tests {
         );
         assert_eq!(inventory.slots()[0].quantity, 1);
         assert_eq!(
-            world.tile_at(LAYER_FOREGROUND, 20, 19),
+            world.tile_at(LAYER_BACKGROUND, 20, 19),
             Some(TILE_CROP_SPROUT)
         );
         assert_eq!(world.crop_at(20, 19).unwrap().planted_at_tick, 0);
@@ -422,31 +424,31 @@ mod tests {
             world.tick_action_cooldown();
         }
         assert_eq!(
-            world.tile_at(LAYER_FOREGROUND, 20, 19),
+            world.tile_at(LAYER_BACKGROUND, 20, 19),
             Some(TILE_CROP_SPROUT)
         );
         world.tick_action_cooldown();
         assert_eq!(
-            world.tile_at(LAYER_FOREGROUND, 20, 19),
+            world.tile_at(LAYER_BACKGROUND, 20, 19),
             Some(TILE_CROP_GROWING)
         );
         while world.tick() < DIRT_CROP_GROW_TICKS - 1 {
             world.tick_action_cooldown();
         }
         assert_eq!(
-            world.tile_at(LAYER_FOREGROUND, 20, 19),
+            world.tile_at(LAYER_BACKGROUND, 20, 19),
             Some(TILE_CROP_GROWING)
         );
         world.tick_action_cooldown();
         assert_eq!(
-            world.tile_at(LAYER_FOREGROUND, 20, 19),
+            world.tile_at(LAYER_BACKGROUND, 20, 19),
             Some(TILE_CROP_MATURE)
         );
         let rev = world.revision();
         world.tick_action_cooldown();
         assert_eq!(world.revision(), rev);
         assert_eq!(
-            world.tile_at(LAYER_FOREGROUND, 20, 19),
+            world.tile_at(LAYER_BACKGROUND, 20, 19),
             Some(TILE_CROP_MATURE)
         );
     }
@@ -461,7 +463,7 @@ mod tests {
             world.tick_action_cooldown();
         }
         let result = world
-            .hit_block_at(&player, LAYER_FOREGROUND, 20, 19)
+            .hit_block_at(&player, LAYER_BACKGROUND, 20, 19)
             .unwrap();
         assert_eq!(
             result,
@@ -472,15 +474,15 @@ mod tests {
                 seed_quantity: 1,
             })
         );
-        assert_eq!(world.tile_at(LAYER_FOREGROUND, 20, 19), Some(TILE_AIR));
+        assert_eq!(world.tile_at(LAYER_BACKGROUND, 20, 19), Some(TILE_AIR));
         assert!(world.crop_at(20, 19).is_none());
-        assert_eq!(world.tile_at(LAYER_FOREGROUND, 20, 20), Some(TILE_DIRT));
+        assert_eq!(world.tile_at(LAYER_BACKGROUND, 20, 20), Some(TILE_DIRT));
         for _ in 0..DIRT_CROP_GROW_TICKS + 15 {
             world.tick_action_cooldown();
         }
-        assert_eq!(world.tile_at(LAYER_FOREGROUND, 20, 19), Some(TILE_AIR));
+        assert_eq!(world.tile_at(LAYER_BACKGROUND, 20, 19), Some(TILE_AIR));
         assert_eq!(
-            world.hit_block_at(&player, LAYER_FOREGROUND, 20, 19),
+            world.hit_block_at(&player, LAYER_BACKGROUND, 20, 19),
             Err(ActionError::Empty)
         );
     }
@@ -498,7 +500,7 @@ mod tests {
             world.tick_action_cooldown();
         }
         assert!(!matches!(
-            world.tile_at(LAYER_FOREGROUND, 20, 19),
+            world.tile_at(LAYER_BACKGROUND, 20, 19),
             Some(TILE_CROP_SPROUT | TILE_CROP_GROWING | TILE_CROP_MATURE)
         ));
     }
