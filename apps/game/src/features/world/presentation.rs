@@ -1,7 +1,8 @@
 use bevy::prelude::*;
 use game_protocol::{
-    LAYER_BACKGROUND, LAYER_FOREGROUND, TILE_AIR, TILE_BOUNDARY, TILE_CROP_GROWING,
-    TILE_CROP_MATURE, TILE_CROP_SPROUT, TILE_DIRT, TILE_LAVA, TILE_ROCK, WORLD_HEIGHT, WORLD_WIDTH,
+    LAYER_BACKGROUND, LAYER_FOREGROUND, TILE_AIR, TILE_BEDROCK, TILE_BOUNDARY, TILE_CROP_GROWING,
+    TILE_CROP_MATURE, TILE_CROP_SPROUT, TILE_DIRT, TILE_DOOR, TILE_LAVA, TILE_ROCK, WORLD_HEIGHT,
+    WORLD_WIDTH,
 };
 
 use super::gameplay::WorldState;
@@ -27,6 +28,8 @@ pub struct TileTextures {
     pub crack: [Handle<Image>; CRACK_STAGES],
     pub crops: Handle<Image>,
     pub boundary: Handle<Image>,
+    pub door: Handle<Image>,
+    pub bedrock: Handle<Image>,
     pub sky: Handle<Image>,
 }
 
@@ -40,6 +43,8 @@ impl TileTextures {
         });
         let crops = assets.load("textures/features/world/crops_atlas.png");
         let boundary = assets.load("textures/features/world/boundary.png");
+        let door = assets.load("textures/features/world/door.png");
+        let bedrock = assets.load("textures/features/world/bedrock.png");
         let sky = assets.load("textures/features/world/sky.png");
         Self {
             dirt,
@@ -48,6 +53,8 @@ impl TileTextures {
             crack,
             crops,
             boundary,
+            door,
+            bedrock,
             sky,
         }
     }
@@ -308,13 +315,18 @@ pub fn sync_tile_entities(
                             TILE_CROP_GROWING => 1,
                             _ => 2,
                         };
+                        let crop_tint = if layer == LAYER_BACKGROUND {
+                            Color::srgb(0.82, 0.88, 0.82)
+                        } else {
+                            tint
+                        };
                         let entity = commands
                             .spawn((
                                 Sprite {
                                     image: textures.crops.clone(),
                                     rect: Some(crop_rect(stage)),
                                     custom_size: Some(Vec2::splat(TILE_SIZE)),
-                                    color: tint,
+                                    color: crop_tint,
                                     ..default()
                                 },
                                 Transform::from_xyz(pos.x, pos.y, z + 0.1),
@@ -322,6 +334,40 @@ pub fn sync_tile_entities(
                             ))
                             .id();
                         entities.slice_mut(layer)[idx] = Some(entity);
+                    }
+                    TILE_DOOR => {
+                        if layer == LAYER_FOREGROUND {
+                            let entity = commands
+                                .spawn((
+                                    Sprite {
+                                        image: textures.door.clone(),
+                                        custom_size: Some(Vec2::new(TILE_SIZE, TILE_SIZE * 2.0)),
+                                        color: Color::WHITE,
+                                        ..default()
+                                    },
+                                    Transform::from_xyz(pos.x, pos.y + TILE_SIZE * 0.5, z + 0.2),
+                                    TileCell { layer, x, y },
+                                ))
+                                .id();
+                            entities.slice_mut(layer)[idx] = Some(entity);
+                        }
+                    }
+                    TILE_BEDROCK => {
+                        if layer == LAYER_FOREGROUND {
+                            let entity = commands
+                                .spawn((
+                                    Sprite {
+                                        image: textures.bedrock.clone(),
+                                        custom_size: Some(Vec2::splat(TILE_SIZE)),
+                                        color: Color::WHITE,
+                                        ..default()
+                                    },
+                                    Transform::from_xyz(pos.x, pos.y, z),
+                                    TileCell { layer, x, y },
+                                ))
+                                .id();
+                            entities.slice_mut(layer)[idx] = Some(entity);
+                        }
                     }
                     TILE_BOUNDARY => {
                         let entity = commands
