@@ -14,6 +14,16 @@ pub const TILE_DIRT: u16 = 1;
 pub const TILE_ROCK: u16 = 2;
 pub const TILE_LAVA: u16 = 3;
 pub const TILE_BOUNDARY: u16 = 4;
+pub const TILE_CROP_SPROUT: u16 = 5;
+pub const TILE_CROP_GROWING: u16 = 6;
+pub const TILE_CROP_MATURE: u16 = 7;
+
+pub fn is_crop_tile(tile: u16) -> bool {
+    matches!(
+        tile,
+        TILE_CROP_SPROUT | TILE_CROP_GROWING | TILE_CROP_MATURE
+    )
+}
 
 pub const ITEM_NONE: u16 = 0;
 pub const ITEM_DIRT: u16 = 1;
@@ -180,5 +190,27 @@ mod tests {
         assert_eq!(item_for_tile(TILE_AIR), None);
         assert_eq!(item_for_tile(TILE_BOUNDARY), None);
         assert_eq!(tile_for_item(ITEM_NONE), None);
+    }
+
+    #[test]
+    fn crop_tile_constants_are_distinct_and_not_block_mappings() {
+        let crops = [TILE_CROP_SPROUT, TILE_CROP_GROWING, TILE_CROP_MATURE];
+        let blocks = [TILE_AIR, TILE_DIRT, TILE_ROCK, TILE_LAVA, TILE_BOUNDARY];
+        for (i, tile) in crops.iter().enumerate() {
+            assert!(is_crop_tile(*tile));
+            assert!(!blocks.contains(tile));
+            assert_eq!(item_for_tile(*tile), None);
+            assert_eq!(tile_for_item(*tile), None);
+            for other in &crops[i + 1..] {
+                assert_ne!(tile, other);
+            }
+        }
+        for tile in blocks {
+            assert!(!is_crop_tile(tile));
+        }
+        assert_eq!(
+            (TILE_CROP_SPROUT, TILE_CROP_GROWING, TILE_CROP_MATURE),
+            (5, 6, 7)
+        );
     }
 }
