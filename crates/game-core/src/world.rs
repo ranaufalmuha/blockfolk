@@ -227,11 +227,15 @@ pub(crate) fn tile_hash(seed: &[u8; 32], x: u16, y: u16, salt: u64) -> u64 {
     mix64(words ^ coord.wrapping_mul(0x9e3779b97f4a7c15) ^ salt)
 }
 
+/// Boundary tiles and the spawn platform row are protected.
+///
+/// The air above the spawn platform is deliberately buildable so players can
+/// place blocks and plant seeds right next to where they arrive.
 pub fn is_protected(x: u16, y: u16) -> bool {
     x == 0
         || x == WORLD_WIDTH - 1
         || y == WORLD_HEIGHT - 1
-        || ((MIN_SPAWN_X..=MAX_SPAWN_X).contains(&x) && (MIN_SPAWN_Y..SPAWN_Y).contains(&y))
+        || (y == SPAWN_Y && (MIN_SPAWN_X..=MAX_SPAWN_X).contains(&x))
 }
 
 fn smooth_wave(x: i32, period: i32, amplitude: i32, phase: i32) -> i32 {
@@ -339,12 +343,15 @@ mod tests {
         for y in MIN_SPAWN_Y..SPAWN_Y {
             for x in MIN_SPAWN_X..=MAX_SPAWN_X {
                 assert_eq!(world.tile(LAYER_FOREGROUND, x, y), Some(TILE_AIR));
-                assert!(is_protected(x, y));
+                assert!(!is_protected(x, y));
             }
         }
         assert!(is_protected(0, 10));
-        assert!(is_protected(SPAWN_X, SPAWN_Y - 1));
-        assert!(!is_protected(SPAWN_X, SPAWN_Y));
+        assert!(is_protected(SPAWN_X, SPAWN_Y));
+        assert!(is_protected(MIN_SPAWN_X, SPAWN_Y));
+        assert!(is_protected(MAX_SPAWN_X, SPAWN_Y));
+        assert!(!is_protected(SPAWN_X, SPAWN_Y - 1));
+        assert!(!is_protected(SPAWN_X, SPAWN_Y + 1));
         assert!(!is_protected(20, 20));
     }
 

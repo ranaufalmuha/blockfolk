@@ -559,19 +559,63 @@ mod tests {
     }
 
     #[test]
-    fn spawn_floor_below_player_is_breakable() {
+    fn spawn_platform_is_protected_but_air_above_is_buildable() {
         let mut world = World::generate("BLOCKFOLK", 1).unwrap();
         let player = PlayerState::spawn();
-        let hit = break_once(
-            &mut world,
-            &player,
-            LAYER_FOREGROUND,
-            crate::SPAWN_X,
-            crate::SPAWN_Y,
-            0,
-        )
-        .unwrap();
-        assert_eq!(hit.item, ITEM_DIRT);
+        let mut cooldown = 0;
+        let mut hits = 0;
+        assert_eq!(
+            hit_block(
+                &mut world,
+                &player,
+                LAYER_FOREGROUND,
+                crate::SPAWN_X,
+                crate::SPAWN_Y,
+                &mut cooldown,
+                &mut hits,
+                0
+            ),
+            Err(ActionError::Protected)
+        );
+        assert_eq!(
+            world.tile(LAYER_FOREGROUND, crate::SPAWN_X, crate::SPAWN_Y),
+            Some(TILE_DIRT)
+        );
+
+        let mut inventory = Inventory::new();
+        inventory.add(ITEM_DIRT, 1).unwrap();
+        assert_eq!(
+            place_block(
+                &mut world,
+                &mut inventory,
+                &player,
+                LAYER_FOREGROUND,
+                crate::SPAWN_X + 1,
+                crate::SPAWN_Y - 1,
+                &mut cooldown
+            ),
+            Ok(TILE_DIRT)
+        );
+        assert_eq!(
+            world.tile(LAYER_FOREGROUND, crate::SPAWN_X + 1, crate::SPAWN_Y - 1),
+            Some(TILE_DIRT)
+        );
+
+        let mut inventory = Inventory::new();
+        inventory.add(ITEM_DIRT_SEED, 1).unwrap();
+        let mut cooldown = 0;
+        assert_eq!(
+            plant_dirt_seed(
+                &mut world,
+                &mut inventory,
+                &player,
+                LAYER_FOREGROUND,
+                crate::SPAWN_X - 1,
+                crate::SPAWN_Y - 1,
+                &mut cooldown
+            ),
+            Ok(TILE_CROP_SPROUT)
+        );
     }
 
     fn plant_fixture() -> (World, PlayerState, Inventory) {

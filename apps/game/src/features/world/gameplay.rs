@@ -356,9 +356,12 @@ mod tests {
     fn hit_damage_progress_expires_after_inactivity() {
         let mut world = WorldState::new("BLOCKFOLK", 1);
         let player = PlayerState::spawn();
+        let tx = SPAWN_X + 1;
+        let ty = SPAWN_Y - 1;
+        assert!(world.set_tile(LAYER_FOREGROUND, tx, ty, TILE_DIRT));
         let rev0 = world.damage_revision();
         let first = world
-            .hit_block_at(&player, LAYER_FOREGROUND, SPAWN_X, SPAWN_Y)
+            .hit_block_at(&player, LAYER_FOREGROUND, tx, ty)
             .unwrap();
         assert!(matches!(
             first,
@@ -368,7 +371,7 @@ mod tests {
             }
         ));
         assert!(world.damage_revision() > rev0);
-        assert_eq!(world.tile_hits(LAYER_FOREGROUND, SPAWN_X, SPAWN_Y), 1);
+        assert_eq!(world.tile_hits(LAYER_FOREGROUND, tx, ty), 1);
 
         for _ in 0..15 {
             world.tick_action_cooldown();
@@ -376,10 +379,10 @@ mod tests {
         for _ in 0..520 {
             world.tick_action_cooldown();
         }
-        assert_eq!(world.tile_hits(LAYER_FOREGROUND, SPAWN_X, SPAWN_Y), 0);
+        assert_eq!(world.tile_hits(LAYER_FOREGROUND, tx, ty), 0);
         let rev1 = world.damage_revision();
         let again = world
-            .hit_block_at(&player, LAYER_FOREGROUND, SPAWN_X, SPAWN_Y)
+            .hit_block_at(&player, LAYER_FOREGROUND, tx, ty)
             .unwrap();
         assert!(matches!(again, HitResult::Progress { hits: 1, .. }));
         assert!(world.damage_revision() > rev1);
