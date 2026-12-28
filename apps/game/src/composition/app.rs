@@ -8,9 +8,23 @@ use crate::features::world::WorldPlugin;
 
 use super::navigator::{AppState, NavigatorPlugin};
 use super::world_flow::{
-    despawn_hover_edges, handle_block_actions, spawn_hover_edges, update_ground_drops,
-    update_hover_edges,
+    despawn_hover_edges, handle_block_actions, spawn_hover_edges, update_action_toast,
+    update_ground_drops, update_hover_edges,
 };
+
+fn asset_plugin() -> AssetPlugin {
+    let mut plugin = AssetPlugin {
+        // Trunk serve answers missing `*.meta` with HTTP 200 index.html fallback;
+        // Bevy would fail to parse it and skip the real image asset.
+        meta_check: AssetMetaCheck::Never,
+        ..default()
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        plugin.file_path = format!("{}/assets", env!("CARGO_MANIFEST_DIR"));
+    }
+    plugin
+}
 
 pub fn run() {
     App::new()
@@ -25,12 +39,7 @@ pub fn run() {
                     }),
                     ..default()
                 })
-                // Trunk serve answers missing `*.meta` with HTTP 200 index.html fallback;
-                // Bevy would fail to parse it and skip the real image asset.
-                .set(AssetPlugin {
-                    meta_check: AssetMetaCheck::Never,
-                    ..default()
-                })
+                .set(asset_plugin())
                 .set(
                     ImagePlugin::default().with_default_sampler(ImageSamplerDescriptor::nearest()),
                 ),
@@ -43,6 +52,7 @@ pub fn run() {
             (
                 update_hover_edges,
                 update_ground_drops,
+                update_action_toast,
                 handle_block_actions,
             )
                 .run_if(in_state(AppState::InWorld)),

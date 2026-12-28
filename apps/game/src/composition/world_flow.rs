@@ -1,7 +1,12 @@
+use bevy::picking::hover::HoverMap;
+use bevy::picking::pointer::PointerId;
 use bevy::prelude::*;
+use bevy::text::FontSize;
+use bevy::ui_widgets::Button;
 use game_core::{
-    FIXED_ONE, HitResult, PLAYER_HEIGHT, PLAYER_METADATA, PLAYER_REACH_DOWN, PLAYER_REACH_SIDE,
-    PLAYER_REACH_UP, PLAYER_WIDTH, PlayerState, TileBounds, is_protected, seed_metadata,
+    ActionError, FIXED_ONE, HitResult, PLAYER_HEIGHT, PLAYER_METADATA, PLAYER_REACH_DOWN,
+    PLAYER_REACH_SIDE, PLAYER_REACH_UP, PLAYER_WIDTH, PlayerState, TileBounds, is_protected,
+    seed_metadata,
 };
 use game_protocol::{
     ITEM_DIRT, ITEM_DIRT_SEED, ITEM_LAVA, ITEM_ROCK, LAYER_FOREGROUND, WORLD_HEIGHT, WORLD_WIDTH,
@@ -37,6 +42,18 @@ pub(super) struct HoverEdge(u8);
 
 #[derive(Component)]
 pub(super) struct HoverFill;
+
+#[derive(Resource, Default)]
+pub struct ActionToast {
+    message: String,
+    remaining: f32,
+}
+
+#[derive(Component)]
+pub(super) struct ActionToastRoot;
+
+#[derive(Component)]
+pub(super) struct ActionToastText;
 
 #[derive(Component)]
 pub(super) struct GroundDrop {
@@ -86,6 +103,12 @@ fn spawn_drop(
         },
         Transform::from_xyz(position.x, position.y, 1.5),
     ));
+}
+
+fn cursor_over_ui(hover: Option<&HoverMap>, buttons: &Query<(), With<Button>>) -> bool {
+    hover
+        .and_then(|map| map.get(&PointerId::Mouse))
+        .is_some_and(|hits| hits.keys().any(|entity| buttons.contains(*entity)))
 }
 
 fn cursor_tile(
@@ -151,6 +174,33 @@ pub(super) fn spawn_hover_edges(mut commands: Commands) {
         Transform::from_xyz(0.0, 0.0, 2.1),
         Visibility::Hidden,
     ));
+    commands.insert_resource(ActionToast::default());
+    commands
+        .spawn((
+            ActionToastRoot,
+            Node {
+                position_type: PositionType::Absolute,
+                width: Val::Percent(100.0),
+                top: Val::Px(48.0),
+                justify_content: JustifyContent::Center,
+                ..default()
+            },
+            GlobalZIndex(6),
+        ))
+        .with_child((
+            ActionToastText,
+            Text::new(""),
+            TextFont {
+                font_size: FontSize::Px(16.0),
+                ..default()
+            },
+            TextColor(Color::srgb(1.0, 0.92, 0.6)),
+            TextShadow {
+                offset: Vec2::new(0.0, 2.0),
+                color: Color::srgba(0.05, 0.03, 0.02, 0.9),
+            },
+            Visibility::Hidden,
+        ));
 }
 
 pub(super) fn despawn_hover_edges(
@@ -162,6 +212,8 @@ pub(super) fn despawn_hover_edges(
             With<HoverEdge>,
             With<HoverFill>,
             With<GroundDrop>,
+            With<ActionToastRoot>,
+            With<ActionToastText>,
         )>,
     >,
 ) {
@@ -173,6 +225,8 @@ pub(super) fn despawn_hover_edges(
 pub(super) fn update_hover_edges(
     windows: Query<&Window>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
+    hover_map: Option<Res<HoverMap>>,
+    buttons: Query<(), With<Button>>,
     player: Res<PlayerView>,
     mut cells: Query<
         (&ReachCell, &mut Sprite, &mut Transform, &mut Visibility),
@@ -211,7 +265,8 @@ pub(super) fn update_hover_edges(
     }
 
     let hover = cursor_tile(&windows, &cameras)
-        .filter(|&(x, y)| reach_bounds.is_some_and(|bounds| bounds.contains(x, y)));
+        .filter(|&(x, y)| reach_bounds.is_some_and(|bounds| bounds.contains(x, y)))
+        .filter(|_| !cursor_over_ui(hover_map.as_deref(), &buttons));
     let protected = hover.is_some_and(|(x, y)| is_protected(x, y));
     let edge_color = if protected {
         HOVER_PROTECTED_COLOR
@@ -270,26 +325,88 @@ pub(super) fn update_hover_edges(
     }
 }
 
+fn error_message(error: ActionError, breaking: bool) -> &'static str {
+    match error {
+        ActionError::OutOfBounds | ActionError::InvalidLayer => "Can't build there",
+        ActionError::Protected => "Spawn platform is protected",
+        ActionError::Empty => {
+            if breaking {
+                "Nothing to break"
+            } else {
+                "Tile is occupied"
+            }
+        }
+        ActionError::UnsupportedTile => "Can't break that",
+        ActionError::OutOfReach => "Out of reach",
+        ActionError::Cooldown => "Slow down",
+        ActionError::NoItem => "Select an item in the hotbar",
+        ActionError::Collision => "You're standing there",
+        ActionError::NotSeed => "Select Dirt Seed to plant",
+        ActionError::Occupied => "Tile is occupied",
+        ActionError::NotGrounded => "Plant needs Dirt directly below",
+        ActionError::Inventory(_) => "Inventory is full",
+    }
+}
+
+fn flash_toast(toast: &mut ActionToast, message: &str) {
+    toast.message.clear();
+    toast.message.push_str(message);
+    toast.remaining = 1.6;
+}
+
+pub(super) fn update_action_toast(
+    time: Res<Time>,
+    mut toast: ResMut<ActionToast>,
+    mut texts: Query<(&mut Text, &mut Visibility), With<ActionToastText>>,
+) {
+    if toast.remaining > 0.0 {
+        toast.remaining = (toast.remaining - time.delta_secs()).max(0.0);
+        if toast.remaining == 0.0 {
+            toast.message.clear();
+        }
+    }
+    for (mut text, mut visibility) in &mut texts {
+        if text.0 != toast.message {
+            text.0 = toast.message.clone();
+        }
+        *visibility = if toast.remaining > 0.0 {
+            Visibility::Visible
+        } else {
+            Visibility::Hidden
+        };
+    }
+}
+
 pub fn handle_block_actions(
     mouse: Res<ButtonInput<MouseButton>>,
     windows: Query<&Window>,
     cameras: Query<(&Camera, &GlobalTransform), With<Camera2d>>,
+    hover_map: Option<Res<HoverMap>>,
+    buttons: Query<(), With<Button>>,
     mut world: ResMut<WorldState>,
     mut inventory: ResMut<InventoryState>,
     player: Res<PlayerView>,
     assets: Res<AssetServer>,
     mut commands: Commands,
+    mut toast: ResMut<ActionToast>,
 ) {
     let break_click = mouse.just_pressed(MouseButton::Left);
     let place_click = mouse.just_pressed(MouseButton::Right);
     if !break_click && !place_click {
         return;
     }
+    if cursor_over_ui(hover_map.as_deref(), &buttons) {
+        return;
+    }
     let Some((tx, ty)) = cursor_tile(&windows, &cameras) else {
         return;
     };
     if break_click {
-        match world.hit_block_at(&player.state, LAYER_FOREGROUND, tx, ty) {
+        let result = world.hit_block_at(&player.state, LAYER_FOREGROUND, tx, ty);
+        if let Err(error) = result {
+            flash_toast(&mut toast, error_message(error, true));
+        }
+        match result {
             Ok(HitResult::Broken(drop)) => {
                 let center = tile_world_position(tx, ty);
                 let epoch = world.epoch();
@@ -328,7 +445,8 @@ pub fn handle_block_actions(
         }
     } else {
         let selected = inventory.selected_stack().item;
-        let result = if seed_metadata(selected).is_some_and(|seed| seed.grow_time_seconds > 0) {
+        let planting = seed_metadata(selected).is_some_and(|seed| seed.grow_time_seconds > 0);
+        let result = if planting {
             world.plant_dirt_seed_at(inventory.inventory_mut(), &player.state, tx, ty)
         } else {
             world.place_block_at(
@@ -339,8 +457,14 @@ pub fn handle_block_actions(
                 ty,
             )
         };
-        if result.is_ok() {
-            play_sfx("place");
+        match result {
+            Ok(_) => {
+                play_sfx("place");
+                if planting {
+                    flash_toast(&mut toast, "Planted Dirt Seed");
+                }
+            }
+            Err(error) => flash_toast(&mut toast, error_message(error, false)),
         }
     }
 }

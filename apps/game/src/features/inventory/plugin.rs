@@ -1,6 +1,8 @@
+use bevy::ecs::observer::On;
 use bevy::prelude::*;
 use bevy::text::FontSize;
 use bevy::ui::Val2;
+use bevy::ui_widgets::{Activate, Button};
 use game_core::{Inventory, InventoryError};
 use game_protocol::{
     INVENTORY_SLOTS, ITEM_DIRT, ITEM_DIRT_SEED, ITEM_LAVA, ITEM_NONE, ITEM_ROCK, MAX_STACK_QUANTITY,
@@ -88,6 +90,7 @@ pub struct InventoryPlugin;
 impl Plugin for InventoryPlugin {
     fn build(&self, app: &mut App) {
         app.init_resource::<InventoryState>()
+            .add_observer(on_hotbar_click)
             .add_systems(PostStartup, spawn_hotbar)
             .add_systems(Update, (select_hotbar, update_hotbar).chain());
     }
@@ -183,6 +186,7 @@ fn spawn_hotbar(mut commands: Commands, assets: Res<AssetServer>) {
                             for slot in 0..INVENTORY_SLOTS {
                                 row.spawn((
                                     HotbarSlot(slot),
+                                    Button,
                                     Node {
                                         width: Val::Px(54.0),
                                         height: Val::Px(54.0),
@@ -252,6 +256,16 @@ fn spawn_hotbar(mut commands: Commands, assets: Res<AssetServer>) {
                     });
             });
         });
+}
+
+fn on_hotbar_click(
+    activate: On<Activate>,
+    slots: Query<&HotbarSlot>,
+    mut inventory: ResMut<InventoryState>,
+) {
+    if let Ok(slot) = slots.get(activate.entity) {
+        let _ = inventory.select(slot.0);
+    }
 }
 
 fn select_hotbar(keys: Res<ButtonInput<KeyCode>>, mut inventory: ResMut<InventoryState>) {

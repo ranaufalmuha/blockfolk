@@ -697,7 +697,7 @@ fn enter_world(
         ))
         .with_child((
             Text::new(format!(
-                "{}  |  OFFLINE PREVIEW  |  WASD/Arrows move  |  Space jump  |  LMB break  |  RMB place  |  1-9 hotbar  |  R reset  |  Esc search",
+                "{}  |  OFFLINE  |  WASD move  |  Space jump  |  LMB break  |  RMB place/plant  |  Scroll zoom  |  1-9/click hotbar  |  R reset  |  Esc search",
                 name.0
             )),
             text_style(13.0, TEXT_MAIN),
