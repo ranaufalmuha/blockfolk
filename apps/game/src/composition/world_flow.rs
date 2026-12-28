@@ -5,12 +5,13 @@ use bevy::text::FontSize;
 use bevy::ui_widgets::Button;
 use game_core::{
     ActionError, FIXED_ONE, HitResult, PLAYER_HEIGHT, PLAYER_METADATA, PLAYER_REACH_DOWN,
-    PLAYER_REACH_SIDE, PLAYER_REACH_UP, PLAYER_WIDTH, PlayerState, TileBounds, is_protected,
-    seed_metadata,
+    PLAYER_REACH_SIDE, PLAYER_REACH_UP, PLAYER_WIDTH, PlayerState, SPAWN_X, SPAWN_Y, TileBounds,
+    is_protected, seed_metadata,
 };
 use game_protocol::{
     ITEM_DIRT, ITEM_DIRT_SEED, ITEM_LAVA, ITEM_ROCK, LAYER_BACKGROUND, LAYER_FOREGROUND, TILE_AIR,
-    TILE_DOOR, WORLD_HEIGHT, WORLD_WIDTH,
+    TILE_CROP_GROWING, TILE_CROP_MATURE, TILE_CROP_SPROUT, TILE_DIRT, TILE_DOOR, TILE_LAVA,
+    TILE_ROCK, WORLD_HEIGHT, WORLD_WIDTH,
 };
 
 use super::navigator::AppState;
@@ -34,6 +35,8 @@ const HOVER_FILL_COLOR: Color = Color::srgba(1.0, 0.98, 0.92, 0.05);
 const HOVER_PROTECTED_FILL_COLOR: Color = Color::srgba(1.0, 0.4, 0.35, 0.03);
 const HOVER_DOOR_COLOR: Color = Color::srgba(0.45, 0.98, 0.68, 0.95);
 const HOVER_DOOR_FILL_COLOR: Color = Color::srgba(0.45, 0.98, 0.68, 0.08);
+const HOVER_DOOR_FAR_COLOR: Color = Color::srgba(1.0, 0.86, 0.38, 0.85);
+const HOVER_DOOR_FAR_FILL_COLOR: Color = Color::srgba(1.0, 0.86, 0.38, 0.04);
 const DROP_SIZE: f32 = 16.0;
 const DROP_PICKUP_DELAY: f32 = 0.35;
 const DROP_PICKUP_PAD: f32 = 8.0;
@@ -108,6 +111,21 @@ fn spawn_drop(
         },
         Transform::from_xyz(position.x, position.y, 1.5),
     ));
+}
+
+fn is_in_front_of_door(player: &PlayerState) -> bool {
+    player.tile_position() == (i32::from(SPAWN_X), i32::from(SPAWN_Y - 1))
+}
+
+fn block_sound(tile: u16, broken: bool) -> Option<&'static str> {
+    let (hit, brk) = match tile {
+        TILE_DIRT => ("hit_dirt", "break_dirt"),
+        TILE_ROCK => ("hit_rock", "break_rock"),
+        TILE_LAVA => ("hit_lava", "break_lava"),
+        TILE_CROP_SPROUT | TILE_CROP_GROWING | TILE_CROP_MATURE => ("hit_crop", "break_crop"),
+        _ => return None,
+    };
+    Some(if broken { brk } else { hit })
 }
 
 fn cursor_over_ui(hover: Option<&HoverMap>, buttons: &Query<(), With<Button>>) -> bool {
@@ -278,8 +296,11 @@ pub(super) fn update_hover_edges(
         world.tile_at(LAYER_BACKGROUND, x, y) == Some(TILE_DOOR)
             && world.tile_at(LAYER_FOREGROUND, x, y) == Some(TILE_AIR)
     });
-    let (edge_color, fill_color) = if door {
+    let near_door = is_in_front_of_door(&player.state);
+    let (edge_color, fill_color) = if door && near_door {
         (HOVER_DOOR_COLOR, HOVER_DOOR_FILL_COLOR)
+    } else if door {
+        (HOVER_DOOR_FAR_COLOR, HOVER_DOOR_FAR_FILL_COLOR)
     } else if protected {
         (HOVER_PROTECTED_COLOR, HOVER_PROTECTED_FILL_COLOR)
     } else {
@@ -397,7 +418,22 @@ pub fn handle_block_actions(
     mut commands: Commands,
     mut toast: ResMut<ActionToast>,
     mut next_state: ResMut<NextState<AppState>>,
+    keys: Res<ButtonInput<KeyCode>>,
 ) {
+    let near_door = is_in_front_of_door(&player.state);
+    if near_door && toast.remaining == 0.0 {
+        flash_toast(&mut toast, "Click door or press E to exit");
+    }
+    if keys.just_pressed(KeyCode::KeyE) {
+        if near_door {
+            play_sfx("confirm");
+            flash_toast(&mut toast, "Leaving world...");
+            next_state.set(AppState::SearchWorld);
+        } else {
+            flash_toast(&mut toast, "Stand in front of the door to exit");
+        }
+        return;
+    }
     let use_click = mouse.just_pressed(MouseButton::Left) || mouse.just_pressed(MouseButton::Right);
     if !use_click {
         return;
@@ -410,9 +446,13 @@ pub fn handle_block_actions(
     };
     let foreground = world.tile_at(LAYER_FOREGROUND, tx, ty).unwrap_or(TILE_AIR);
     if world.tile_at(LAYER_BACKGROUND, tx, ty) == Some(TILE_DOOR) && foreground == TILE_AIR {
-        play_sfx("confirm");
-        flash_toast(&mut toast, "Leaving world...");
-        next_state.set(AppState::SearchWorld);
+        if near_door {
+            play_sfx("confirm");
+            flash_toast(&mut toast, "Leaving world...");
+            next_state.set(AppState::SearchWorld);
+        } else {
+            flash_toast(&mut toast, "Stand in front of the door to exit");
+        }
         return;
     }
     if inventory.hand_active() {
@@ -422,12 +462,16 @@ pub fn handle_block_actions(
         } else {
             LAYER_FOREGROUND
         };
+        let target_tile = world.tile_at(target_layer, tx, ty).unwrap_or(TILE_AIR);
         let result = world.hit_block_at(&player.state, target_layer, tx, ty);
         if let Err(error) = result {
             flash_toast(&mut toast, error_message(error, true));
         }
         match result {
             Ok(HitResult::Broken(drop)) => {
+                if let Some(cue) = block_sound(target_tile, true) {
+                    play_sfx(cue);
+                }
                 let center = tile_world_position(tx, ty);
                 let epoch = world.epoch();
                 if drop.seed_item.is_some() {
@@ -459,9 +503,13 @@ pub fn handle_block_actions(
                         epoch,
                     );
                 }
-                play_sfx("break");
             }
-            Ok(HitResult::Progress { .. }) | Err(_) => {}
+            Ok(HitResult::Progress { .. }) => {
+                if let Some(cue) = block_sound(target_tile, false) {
+                    play_sfx(cue);
+                }
+            }
+            Err(_) => {}
         }
     } else {
         let selected = inventory.selected_stack().item;

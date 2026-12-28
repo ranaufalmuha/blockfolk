@@ -13,12 +13,24 @@
         const SOURCES = {
           music: "assets/audio/shared/background.wav",
           break: "assets/audio/features/world/break.wav",
+          hit_dirt: "assets/audio/features/world/hit_dirt.wav",
+          break_dirt: "assets/audio/features/world/break_dirt.wav",
+          hit_rock: "assets/audio/features/world/hit_rock.wav",
+          break_rock: "assets/audio/features/world/break_rock.wav",
+          hit_lava: "assets/audio/features/world/hit_lava.wav",
+          break_lava: "assets/audio/features/world/break_lava.wav",
+          hit_crop: "assets/audio/features/world/hit_crop.wav",
+          break_crop: "assets/audio/features/world/break_crop.wav",
           place: "assets/audio/features/world/place.wav",
           jump: "assets/audio/features/player/jump.wav",
           confirm: "assets/audio/shared/ui_confirm.wav",
           type: "assets/audio/shared/ui_type.wav",
         };
-        const volumes = { music: 0.28, type: 0.35, jump: 0.45, confirm: 0.55, break: 0.55, place: 0.55 };
+        const volumes = {
+          music: 0.28, type: 0.35, jump: 0.45, confirm: 0.55, break: 0.55, place: 0.55,
+          hit_dirt: 0.45, break_dirt: 0.55, hit_rock: 0.45, break_rock: 0.55,
+          hit_lava: 0.45, break_lava: 0.55, hit_crop: 0.45, break_crop: 0.55,
+        };
         const buffers = {};
         const loads = {};
         let ctx = null;
